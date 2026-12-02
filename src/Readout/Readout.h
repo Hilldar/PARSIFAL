@@ -7,8 +7,66 @@
 #include "Common/ElectronicChannel.h"
 #include "TF1.h"
 #include "TVirtualFFT.h"
+#include <cmath>
+#include <cstdint>
 using namespace std;
 namespace PARSIFAL2{
+  struct NoiseReport {
+    int      electronics              = -1; // 0=APV, 1=TIGER, 2=TORA
+    bool     gaussian_mode            = false;
+    bool     calibrated               = false;
+    bool     from_cache               = false;
+    int      shaper_order             = 0;
+    double   tau_ns                   = 0.0;
+    double   fft_fmin_hz              = 0.0;
+    double   fft_fmax_hz              = 0.0;
+    bool     fft_active               = false;
+    double   white_noise_fC           = 0.0;
+    double   elec_noise_fC            = 0.0;
+    double   target_total_fC          = 0.0;
+    double   slope_analytical         = 0.0;
+    double   slope_used               = 0.0;
+    double   slope_aux                = 0.0; // TIGER T-branch slope (0 for APV/TORA)
+    double   mc_white_req_fC          = 0.0;
+    double   mc_white_meas_fC         = 0.0;
+    double   mc_rel_diff_pct          = 0.0;
+    double   noise_amp_applied        = 0.0;
+    // In-situ read-only monitoring on zero-signal channels (primary branch)
+    uint64_t insitu_n_samples         = 0;
+    uint64_t insitu_n_empty_ch        = 0;
+    uint64_t insitu_n_empty_above_thr = 0;
+    double   insitu_mean_fC           = 0.0;
+    double   insitu_m2_fC2            = 0.0;
+    // Auxiliary in-situ stats (TIGER T-branch)
+    uint64_t insitu_aux_n_samples     = 0;
+    uint64_t insitu_aux_above_thr     = 0;
+    double   insitu_aux_mean_fC       = 0.0;
+    double   insitu_aux_m2_fC2        = 0.0;
+
+    double Get_InSitu_Std_fC() const {
+      return (insitu_n_samples > 1)
+                 ? std::sqrt(insitu_m2_fC2 / static_cast<double>(insitu_n_samples))
+                 : 0.0;
+    }
+    double Get_InSitu_FakeRate_Pct() const {
+      return (insitu_n_empty_ch > 0)
+                 ? (100.0 * static_cast<double>(insitu_n_empty_above_thr) /
+                    static_cast<double>(insitu_n_empty_ch))
+                 : 0.0;
+    }
+    double Get_InSitu_Aux_Std_fC() const {
+      return (insitu_aux_n_samples > 1)
+                 ? std::sqrt(insitu_aux_m2_fC2 / static_cast<double>(insitu_aux_n_samples))
+                 : 0.0;
+    }
+    double Get_InSitu_Aux_FakeRate_Pct() const {
+      return (insitu_n_empty_ch > 0)
+                 ? (100.0 * static_cast<double>(insitu_aux_above_thr) /
+                    static_cast<double>(insitu_n_empty_ch))
+                 : 0.0;
+    }
+  };
+
   class Readout{
   public:
     //Constructur
@@ -44,8 +102,11 @@ namespace PARSIFAL2{
     void                       Set_TORA_thr_trail    (double io){thrTrail_TORA=io;};
     void                       Set_APV_Plot_Hit  (vector<TH1F*> io){_histo_hit_Qt_APV=io;};
     void                       Update_param_TORA ();
+    void                       Finalize_Noise_Config();
     void                       Set_FFT_fmin      (double io){FFT_fmin=io;};
-    void      	      	       Set_FFT_fmax      (double io){FFT_fmax=io;};
+    void                       Set_FFT_fmax      (double io){FFT_fmax=io;};
+    const NoiseReport&         Get_NoiseReport() const {return noise_report;};
+    void                       Print_Noise_Summary() const;
     
 
   private:
@@ -77,6 +138,7 @@ namespace PARSIFAL2{
     float     thrTrail_TORA;
     float     gain_TORA;
     float     tau_TORA;
+    NoiseReport noise_report;
      
     //ion tail signal contribution
     float     IT_Lenght ; //ns
@@ -92,8 +154,8 @@ namespace PARSIFAL2{
     void      Set_PrintNTuple   (bool io) {PrintNTuple=io;};
     void      Set_Setup         (int io)  {Setup=io;};
     
-    int       Get_Setup         ()        {return Setup;}
-    int       Get_Electronics   ()        {return Electronics;}
+    int       Get_Setup         () const  {return Setup;}
+    int       Get_Electronics   () const  {return Electronics;}
     int       Get_ChannelID     (int type, Secondary* ele);
     void      Simulate_Electronics();
     void      Simulate_APV();
@@ -126,6 +188,17 @@ namespace PARSIFAL2{
     double    Get_gain_TORA() {return gain_TORA;};
     double    Get_thrRise_TORA() {return thrRise_TORA;};
     double    Get_thrTrail_TORA() {return thrTrail_TORA;};
+    bool      Use_Gaussian_Noise() const {return (Get_Electronics() == 2) || Gaussian_Noise_APV_TIGER;};
+    void      Calibrate_And_Validate_Noise();
+    void      Accumulate_InSitu_Noise(const std::vector<uint8_t>& empty_ch);
+    double    TORA_shaper_unit(double t) const {
+      if (t > 0 && tau_TORA > 0) return TMath::Exp(1.)*(t/tau_TORA*TMath::Exp(-t/tau_TORA));
+      return 0;
+    }
+    double    TORA_shaper_3ord_unit(double t) const {
+      if (t > 0 && tau_TORA > 0) return TMath::Power(t/tau_TORA, 3)*TMath::Exp(3*(1-t/tau_TORA));
+      return 0;
+    }
 
 
     //Variable capacitive effect

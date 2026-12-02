@@ -23,8 +23,6 @@ namespace PARSIFAL2{
     Position*          Get_FinalPosition (Position* pos_init);
     vector<Secondary*> Diffusion         (vector<Secondary*> pre_resistive);
     void               Resist            ();
-    void               Set_TauResist     (double io){tau = io; kernel_cache_valid = false;};
-    void               Set_Sigma0Resist  (double io){sigma0 = io; kernel_cache_valid = false;};
 
     //Function Get
     double    Get_Diff_X        (double x);
@@ -39,8 +37,6 @@ namespace PARSIFAL2{
     Readout  *readout;
     TRandom3 *r;
     double sigma_res_diff;
-    double sigma0;
-    double tau;
     bool skip_resistive;
     // Cached precomputed resistive charge-sharing tables (built once per run per view)
     bool kernel_cache_valid = false;

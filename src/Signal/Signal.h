@@ -29,8 +29,6 @@ namespace PARSIFAL2{
     void Set_GainTuningFactor (double io){   gain->Set_TuningFactor     (io);};
     void Set_SpaceTuningFactor(double io){  drift->Set_SpaceTuningFactor(io);};
     void Set_TimeTuningFactor (double io){  drift->Set_TimeTuningFactor (io);};
-    void Set_TauResist        (double io){resisto->Set_TauResist        (io);};
-    void Set_Sigma0Resist     (double io){resisto->Set_Sigma0Resist     (io);};
     void Set_MeanDetectorGain (double io){   gain->Set_MeanDetectorGain (io);};
     void Set_Noise_fC         (double io){  reado->Set_Noise_fC         (io);};
     void Set_Threshold_fC     (double io){  reado->Set_Threshold_fC     (io);};
@@ -48,6 +46,8 @@ namespace PARSIFAL2{
     void Update_param_TORA    (){ reado->Update_param_TORA();};
     void Set_FFT_fmin         (double io){  reado->Set_FFT_fmin         (io);};
     void Set_FFT_fmax         (double io){  reado->Set_FFT_fmax         (io);};
+    const NoiseReport& Get_NoiseReport() const { return reado->Get_NoiseReport(); };
+    void Print_Noise_Summary() const { reado->Print_Noise_Summary(); };
 
     
     

@@ -30,11 +30,13 @@ namespace PARSIFAL2{
   inline bool   NO_Cluster              = false;
   inline bool   NO_uTPC_Correction      = true;
   inline bool   NO_Ion_Tail             = false;
-  inline int    TORA_shaper_order       = 1;     // 1 = 1st-order shaper, 3 = 3rd-order shaper
-  inline double Riegler_d1_mm           = 0.050; // Insulator thickness [mm] between readout strips and DLC
-  inline double Riegler_eps_r1          = 3.5;   // Insulator relative permittivity (Kapton/prepreg)
-  inline double Riegler_hq_mm           = 0.085; // Effective avalanche height above DLC [mm]
-  inline double Riegler_Rsq_MOhm        = 75.0;  // DLC surface resistivity [MOhm/sq] (<=0 derives from Res_RC/Res_Sigma0)
+  inline int    TORA_shaper_order       = 3;     // 1 = 1st-order shaper, 3 = 3rd-order shaper (default)
+  inline bool   Gaussian_Noise_APV_TIGER = false; // Opt-in Gaussian white noise + calibration cache for APV/TIGER (always ON for TORA)
+  inline bool   Recalib_Noise           = false; // Force noise recalibration ignoring src/Electronics/noise_calib.txt cache
+  inline double Resistive_sq_MOhm       = 75.0;  // DLC surface resistivity [MOhm/sq]
+  inline double Resistive_d1_mm         = 0.050; // Insulator thickness [mm] between readout strips and DLC
+  inline double Resistive_eps_r1        = 3.5;   // Insulator relative permittivity (Kapton/prepreg)
+  inline double Resistive_hq_mm         = 0.085; // Effective avalanche height above DLC [mm]
   inline int    Resistive_SubStrip_Bins = 8;     // Sub-strip bins for exact Riegler resistive induction (1..32, default 8)
   inline int    Get_Effective_SubStrip_Bins() {
     int n = Resistive_SubStrip_Bins;

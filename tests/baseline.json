@@ -40,13 +40,13 @@
     "nevents": 10,
     "metrics": {
       "angle": 0,
-      "QindMPV": 56.2559,
-      "Qread": 49.2744,
-      "RatioQ": 0.5976,
-      "Size": 1.3,
-      "CCres": 73.0,
-      "TPCres": 0.0,
-      "T0res": 0.2,
+      "QindMPV": 90.3528,
+      "Qread": 73.0297,
+      "RatioQ": 0.5647,
+      "Size": 2.2,
+      "CCres": 110.0,
+      "TPCres": 267.0,
+      "T0res": 0.0,
       "Eff": 1.0
     }
   }

@@ -192,6 +192,7 @@ void PARSIFAL::Run(){
     FreeMemory();
   }
   delete r;
+  Print_Noise_Summary();
   return;
 }
 

@@ -36,7 +36,7 @@ Parsifal/
 ├── bash_PARSIFAL            # Sets PARSIFAL / PARSIFAL_home / PARSIFAL_data environment variables
 ├── init_PARSIFAL.sh         # Interactive setup helper for environment paths
 ├── PARSIFAL.sh              # Convenience wrapper to launch Simulate + Analysis + cleanup
-├── run_list.txt             # 25-column table of simulation run configurations
+├── run_list.txt             # 27-column table of simulation run configurations
 ├── README.md / README       # Concise project overview and quick commands
 ├── PARSIFAL_GUIDE.md        # This complete user & developer reference
 ├── ChangeLog                # Chronological record of physics, bugfix, and performance changes
@@ -105,7 +105,7 @@ This runs representative high-HV simulations for **APV (`36`)**, **TIGER (`21`)*
 
 ## 4. Configuring Runs: `run_list.txt` Reference
 
-Every simulation run ID is defined by one row in `run_list.txt` containing **25 whitespace-separated columns (`0..24`)**. Empty lines and section headers (`APV`, `TIGER`, `TORA`) are ignored by the parser. Legacy 24-column files without `Drift_Gap` remain readable and automatically default `Drift_Gap = 6.0 mm`.
+Every simulation run ID is defined by one row in `run_list.txt` containing **27 whitespace-separated columns (`0..26`)**. Empty lines and section headers (`APV`, `TIGER`, `TORA`) are ignored by the parser.
 
 | Col | Name | Units / Values | Description |
 |---:|---|---|---|
@@ -114,26 +114,28 @@ Every simulation run ID is defined by one row in `run_list.txt` containing **25 
 | `2` | `GainFctr` | float | Effective gain calibration factor applied to `DetGain` (overridable via `--gain-fctr`) |
 | `3` | `SpaceDiffFctr` | float | Transverse spatial diffusion scale (`1.0` = physical Garfield++ default; `--space-diff`) |
 | `4` | `TimeDiffFctr` | float | Longitudinal temporal diffusion scale (`1.0` = physical default) |
-| `5` | `Res_RC` | ns | Legacy RC constant (used **only** as fallback if `--riegler-rsq <= 0`) |
-| `6` | `Res_Sigma0` | mm | Legacy $\sigma_0$ (used **only** as fallback if `--riegler-rsq <= 0`) |
-| `7` | `DetGain` | float | Nominal mean avalanche gain $G_0$ (HV-dependent) |
-| `8` | `Noise_fC` | fC | Electronic noise RMS injected before/after shaping |
-| `9` | `Thr_fC` | fC | General charge threshold (when ASIC-specific thresholds are not used) |
-| `10` | `IT_Length` | ns | Ion tail time constant $\tau_{\text{ion}}$ (overridable via `--it-length`) |
-| `11` | `IT_ratio` | `[0, 1]` | Slow (ion) fraction of induced charge $f_{\text{ion}} = Q_{\text{ion}} / (Q_e + Q_{\text{ion}})$ (`--it-ratio`) |
-| `12` | `APV_ped` | ADC | APV25 pedestal noise standard deviation |
-| `13` | `APV_thr` | $\sigma$ | APV25 zero-suppression threshold multiplier (in units of `APV_ped`) |
-| `14` | `TIGER_E_fC_thr` | fC | TIGER Energy-branch discriminator threshold |
-| `15` | `TIGER_T_fC_thr` | fC | TIGER Time-branch discriminator threshold |
-| `16` | `TORA_thr_rise` | fC | TORA rising-edge discriminator threshold |
-| `17` | `TORA_thr_trail` | fC | TORA trailing-edge discriminator threshold |
-| `18` | `TORA_gain` | mV/fC | TORA preamplifier/shaper conversion gain |
-| `19` | `TORA_tau` | ns | TORA shaper peaking time $\tau$ |
-| `20` | `FFT_fmin` | Hz | FFT high-pass frequency cutoff |
-| `21` | `FFT_fmax` | Hz | FFT low-pass frequency cutoff |
-| `22` | `Electronics` | `0 / 1 / 2` | Frontend ASIC selector: **`0` = APV25**, **`1` = TIGER**, **`2` = TORA** |
-| `23` | `Strip_Pitch` | mm | Readout strip pitch (typically `0.4 mm` for $\mu$-RWELL) |
-| `24` | `Drift_Gap` | mm | Gas drift gap thickness $d_2$ (typically `6.0 mm` for $\mu$-RWELL; `--drift-gap`) |
+| `5` | `Resistive_sq_MOhm` | M$\Omega$/sq | DLC surface resistivity $R_\square$ (`75.0` default; `--resistive-sq`) |
+| `6` | `Resistive_d1_mm` | mm | Insulator thickness $d_1$ between readout strips and DLC (`0.050` default; `--resistive-d1`) |
+| `7` | `Resistive_eps_r1` | float | Relative permittivity $\varepsilon_{r1}$ of insulator (`3.5` default; `--resistive-eps`) |
+| `8` | `Resistive_hq_mm` | mm | Effective avalanche height $h_q$ above DLC (`0.085` default; `--resistive-hq`) |
+| `9` | `DetGain` | float | Nominal mean avalanche gain $G_0$ (HV-dependent) |
+| `10` | `Noise_fC` | fC | White-noise ENC target (combined in quadrature with intrinsic electronics noise) |
+| `11` | `Thr_fC` | fC | General charge threshold (used by APV) |
+| `12` | `IT_Length` | ns | Ion tail time constant $\tau_{\text{ion}}$ (overridable via `--it-length`) |
+| `13` | `IT_ratio` | `[0, 1]` | Slow (ion) fraction of induced charge $f_{\text{ion}} = Q_{\text{ion}} / (Q_e + Q_{\text{ion}})$ (`--it-ratio`) |
+| `14` | `APV_ped` | ADC | APV25 pedestal noise standard deviation |
+| `15` | `APV_thr` | $\sigma$ | APV25 zero-suppression threshold multiplier (in units of `APV_ped`) |
+| `16` | `TIGER_E_fC_thr` | fC | TIGER Energy-branch discriminator threshold |
+| `17` | `TIGER_T_fC_thr` | fC | TIGER Time-branch discriminator threshold |
+| `18` | `TORA_thr_rise` | fC | TORA rising-edge discriminator threshold |
+| `19` | `TORA_thr_trail` | fC | TORA trailing-edge discriminator threshold |
+| `20` | `TORA_gain` | mV/fC | TORA preamplifier/shaper conversion gain |
+| `21` | `TORA_tau` | ns | TORA shaper peaking time $\tau$ |
+| `22` | `FFT_fmin` | Hz | FFT high-pass frequency cutoff |
+| `23` | `FFT_fmax` | Hz | FFT low-pass frequency cutoff |
+| `24` | `Electronics` | `0 / 1 / 2` | Frontend ASIC selector: **`0` = APV25**, **`1` = TIGER**, **`2` = TORA** |
+| `25` | `Strip_Pitch` | mm | Readout strip pitch (typically `0.4 mm` for $\mu$-RWELL) |
+| `26` | `Drift_Gap` | mm | Gas drift gap thickness $d_2$ (typically `6.0 mm` for $\mu$-RWELL; `--drift-gap`) |
 
 ### Standard Pre-Configured Run Blocks in `run_list.txt`
 
@@ -159,11 +161,13 @@ If `angle_deg` is omitted, `Simulate` launches 7 angles (`0, 5, 7, 10, 15, 20, 3
 | `--no-fft <0\|1>` | `0` | Disable (`1`) or enable (`0`) FFT frequency filter |
 | `--plot-hits <0\|1>` | `0` | Save individual waveform PDFs for hits above threshold (debug only; slow) |
 | `--plot-apv-qt <0\|1>` | `0` | Fill and store average APV25 waveforms `apv_Qi_0..7` in `run_angle<deg>.root` |
-| `--tora-shaper <1\|3>` | `1` | Select TORA 1st-order (`1`) or 3rd-order (`3`) shaper impulse response |
-| `--riegler-d1 <mm>` | `0.050` | Insulator thickness $d_1$ between readout strips and DLC sheet |
-| `--riegler-eps <val>` | `3.5` | Relative permittivity $\varepsilon_{r1}$ of insulator (Kapton/prepreg) |
-| `--riegler-hq <mm>` | `0.085` | Effective avalanche charge height $h_q$ above DLC sheet |
-| `--riegler-rsq <MOhm/sq>` | `75.0` | DLC surface resistivity $R_\square$ (`<= 0` derives $R_\square$ from legacy `Res_RC`/`Res_Sigma0`) |
+| `--tora-shaper <1\|3>` | `3` | Select TORA 1st-order (`1`) or 3rd-order (`3`, default) shaper impulse response |
+| `--gaussian-noise <0\|1>` | `0` | Enable calibrated i.i.d. Gaussian white noise on APV/TIGER (always ON for TORA) |
+| `--recalib-noise <0\|1>` | `0` | Force noise recalibration ignoring `src/Electronics/noise_calib.txt` cache |
+| `--resistive-sq <MOhm/sq>` | `run_list.txt` | Override DLC surface resistivity `Resistive_sq_MOhm` (alias `--riegler-rsq`) |
+| `--resistive-d1 <mm>` | `run_list.txt` | Override insulator thickness `Resistive_d1_mm` (alias `--riegler-d1`) |
+| `--resistive-eps <val>` | `run_list.txt` | Override insulator permittivity `Resistive_eps_r1` (alias `--riegler-eps`) |
+| `--resistive-hq <mm>` | `run_list.txt` | Override avalanche height `Resistive_hq_mm` (alias `--riegler-hq`) |
 | `--substrip-bins <N>` | `8` | Sub-strip quadrature bins $M \in [1, 32]$ for exact intra-strip offset induction |
 | `--ion-tail-mode <0\|1>` | `1` | Ion tail shape: `1` = exponential (standard), `0` = uniform boxcar |
 | `--it-length <ns>` | `run_list.txt` | Override ion tail length `IT_Length` |
@@ -313,7 +317,7 @@ PARSIFAL implements the exact quasi-static multilayer electromagnetic solution o
 
 | File | Classes / Scope | Key Symbols & Responsibilities |
 |---|---|---|
-| `Common.h` | `namespace PARSIFAL2` | Compile-time & runtime `inline` parameters: `SEED`, time window (`n_ns`, `n_ns_buffer`), view enums (`Xview=1`, `Yview=2`, `Phiview=3`), ASIC codes (`APV=0`, `TIGER=1`, `TORA=2`), physics toggles (`Bfield`, `NO_Noise`, `NO_Saturation`, `NO_FFT`, `NO_Ion_Tail`, `NO_Resistive`, `NO_Capacitive`), Riegler defaults (`Riegler_d1_mm=0.050`, `Riegler_eps_r1=3.5`, `Riegler_hq_mm=0.085`, `Riegler_Rsq_MOhm=75.0`), `Resistive_SubStrip_Bins=8`, `Ion_Tail_Mode=1`, `Drift_Time_Slope=100.0`, `saturation_APV=1970`, and validated getters `Get_Effective_SubStrip_Bins()`, `Get_Effective_Ion_Tail_Mode()`, `Get_Effective_Drift_Time_Slope()`. |
+| `Common.h` | `namespace PARSIFAL2` | Compile-time & runtime `inline` parameters: `SEED`, time window (`n_ns`, `n_ns_buffer`), view enums (`Xview=1`, `Yview=2`, `Phiview=3`), ASIC codes (`APV=0`, `TIGER=1`, `TORA=2`), physics toggles (`Bfield`, `NO_Noise`, `NO_Saturation`, `NO_FFT`, `NO_Ion_Tail`, `NO_Resistive`, `NO_Capacitive`), resistive defaults (`Resistive_sq_MOhm=75.0`, `Resistive_d1_mm=0.050`, `Resistive_eps_r1=3.5`, `Resistive_hq_mm=0.085`), `Resistive_SubStrip_Bins=8`, `TORA_shaper_order=3`, `Gaussian_Noise_APV_TIGER=false`, `Recalib_Noise=false`, `Ion_Tail_Mode=1`, `Drift_Time_Slope=100.0`, `saturation_APV=1970`, and validated getters `Get_Effective_SubStrip_Bins()`, `Get_Effective_Ion_Tail_Mode()`, `Get_Effective_Drift_Time_Slope()`. |
 | `ElectronicChannel.h` | `Waveform`, `ElectronicChannel` | **`Waveform`:** lightweight contiguous `std::vector<double>` replacing heap `TH1D*` with 1-based ROOT-compatible indexing (`GetNbinsX`, `GetArray`, `Reset`, `Get/Set/AddBinContent`, `FindBin`, `Fill`, `GetMaximum/Minimum/MaximumBin`, `Add`, `ToTH1D`).<br>**`ElectronicChannel`:** stores 13 per-strip `Waveform` stages (`raw`, `res`, `cur_buffer`, `cur`, `int`, `apv`, `tigE`, `tigT`, `tora`, etc.) plus `M` sub-strip `raw_sub` buffers with 32-bit `sub_active_mask` (`Fill_Time`, `Fill_Time_Sub`, `Reset`, `Reset_Time`, `Print_Time`, `Print_Time_APV/TIGER/TORA`). |
 | `Position.h` | `Position` | 4D spacetime point `(x, y, z, t)` with getters/setters and utility distance methods. |
 | `Primary.h` | `Primary` | Primary ionization cluster (`Position`, cluster ID, number of secondary electrons). |
@@ -361,7 +365,7 @@ PARSIFAL implements the exact quasi-static multilayer electromagnetic solution o
 | File | Class / Scope | Key Functions & Responsibilities |
 |---|---|---|
 | `Parsifal.h/.C` | `PARSIFAL` | Top-level event-loop manager (`TRandom3` at `SEED + 606`). `Initialization_rwell()` (plus `Initialization_tripleGEM()`, `Initialization_urtube()`), `Initialize_oFile()` (creates ROOT file, `TTree`, optional `apv_Qi_0..7`), `Run()` (executes `nShots` events + cleans per-event heap objects via `Clean()`), `Write_oFile()`, `Terminate()`, `FreeMemory()`, `Plot_PDF_Channels()`, `Update_param_TORA()`. |
-| `main_sim.C` | `bin/Simulate` | Entry point `main()` + `PrintUsage()` (CLI parsing), `Run_i(folder, angle)` (reads 25-column `run_list.txt`, configures and runs `PARSIFAL`), `Write_InfoSim()` (writes `info_sim_angle<deg>.txt`), `FormatDateTime()`, `FormatHMS()`, `GetElectronicsName()`. |
+| `main_sim.C` | `bin/Simulate` | Entry point `main()` + `PrintUsage()` (CLI parsing), `Run_i(folder, angle)` (reads 27-column `run_list.txt`, configures and runs `PARSIFAL`), `Write_InfoSim()` (writes `info_sim_angle<deg>.txt`), `FormatDateTime()`, `FormatHMS()`, `GetElectronicsName()`. |
 | `main_ana.C` | `bin/Analysis` | Entry point `main()`, `Run_i(folder, angle, append)` (reads `run_angle<deg>.root`, fills and fits charge/cluster/residual histograms, writes `ana_angle<deg>.root` and `summary.txt`), `FitBoundedGaussian()`, `Check_File()`, `GetDataDir()`. |
 | `src/Plot/HVscan.C` | ROOT macro | Official 11-page multi-panel PDF comparison of simulated APV25 and TIGER HV scans against embedded experimental reference curves. |
 

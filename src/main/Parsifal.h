@@ -76,18 +76,6 @@ namespace PARSIFAL2{
       cout<<"************************************************"<<endl;
       signal->Set_TimeTuningFactor(io);
     };
-    void Set_TauResist (double io)  {
-      cout<<"************************************************"<<endl;
-      cout<<"Tau Resist value set to : "<<io<<endl;
-      cout<<"************************************************"<<endl;
-      signal->Set_TauResist(io);
-    };
-    void Set_Sigma0Resist (double io)  {
-      cout<<"************************************************"<<endl;
-      cout<<"Sigma0 Resist value set to : "<<io<<endl;
-      cout<<"************************************************"<<endl;
-      signal->Set_Sigma0Resist(io);
-    };
     void Set_MeanDetectorGain (double io)  {
       cout<<"************************************************"<<endl;
       cout<<"Mean Detector Gain value set to : "<<io<<endl;
@@ -168,6 +156,12 @@ namespace PARSIFAL2{
     }
     void Update_param_TORA(){
       signal->Update_param_TORA();
+    }
+    const NoiseReport& Get_NoiseReport() const {
+      return signal->Get_NoiseReport();
+    }
+    void Print_Noise_Summary() const {
+      if(signal) signal->Print_Noise_Summary();
     }
     void Set_FFT_fmin(double io){
       cout<<"************************************************"<<endl;

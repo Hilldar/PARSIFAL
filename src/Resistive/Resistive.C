@@ -13,11 +13,7 @@ namespace PARSIFAL2{
     r = new TRandom3(SEED ? SEED + 505 : 0);
     skip_resistive = NO_Resistive;
 
-    sigma_res_diff=0.35;//si usa solo nel resistivo "smearing" e non quello reale
-    
-    //questi si usano davvero
-    sigma0 = 0.001;//0.010;//10 µm;
-    tau = 6; //18; //80ns era  5ns
+    sigma_res_diff=0.35; // used only in legacy smearing mode
 
     if(Get_Setup()==0){
       //triple-GEM setup has no resistive layer
@@ -49,15 +45,13 @@ namespace PARSIFAL2{
 
     // Permittivity of free space in [ns / (Ohm * mm)] so omega(k) has units [1/ns]
     constexpr double eps0 = 8.854187817e-6;
-    const double d1   = std::max(1e-4, Riegler_d1_mm);
+    const double d1   = std::max(1e-4, Resistive_d1_mm);
     const double d2   = std::max(0.1, geometry ? geometry->Get_DriftGap() : 6.0);
-    const double hq   = std::clamp(Riegler_hq_mm, 0.0, 0.99 * d2);
-    const double eps1 = Riegler_eps_r1 * eps0;
+    const double hq   = std::clamp(Resistive_hq_mm, 0.0, 0.99 * d2);
+    const double eps1 = Resistive_eps_r1 * eps0;
     const double eps2 = 1.0 * eps0;
     const double c1   = eps1 / d1; // insulator capacitance per unit area [ns / (Ohm * mm^2)]
-    const double R_sq = (Riegler_Rsq_MOhm > 0.0)
-                        ? (Riegler_Rsq_MOhm * 1e6)
-                        : (tau / std::max(1e-12, sigma0 * sigma0 * c1));
+    const double R_sq = std::max(1e-6, Resistive_sq_MOhm) * 1e6;
 
     // Three-segment non-uniform k grid covering slow diffusive modes (k -> 0) and prompt peak (large k)
     std::vector<double> k_grid;

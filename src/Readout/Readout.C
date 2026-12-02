@@ -1,7 +1,165 @@
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <fcntl.h>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
 #include <omp.h>
+#include <sstream>
+#include <string>
+#include <sys/file.h>
+#include <unistd.h>
 #include "Readout/Readout.h"
 namespace PARSIFAL2{
+  namespace {
+    constexpr int kNoiseCacheVersion = 1;
+    constexpr int kNoiseToyTraces    = 800;
+    constexpr double kNoiseWarnPct   = 3.0;
+
+    // RAII POSIX advisory file lock for process-safe cache updates during parallel scans
+    class ScopedFileLock {
+    public:
+      explicit ScopedFileLock(const std::string& lock_path) : fd_(-1) {
+        fd_ = ::open(lock_path.c_str(), O_CREAT | O_RDWR, 0666);
+        if (fd_ >= 0) {
+          ::flock(fd_, LOCK_EX);
+        }
+      }
+      ~ScopedFileLock() {
+        if (fd_ >= 0) {
+          ::flock(fd_, LOCK_UN);
+          ::close(fd_);
+        }
+      }
+      ScopedFileLock(const ScopedFileLock&) = delete;
+      ScopedFileLock& operator=(const ScopedFileLock&) = delete;
+    private:
+      int fd_;
+    };
+
+    struct NoiseCacheRow {
+      int         version          = kNoiseCacheVersion;
+      std::string asic             = "TORA";
+      int         shaper_order     = 3;
+      double      tau_ns           = 0.0;
+      int         fft_active       = 0;
+      double      fft_fmin_hz      = 0.0;
+      double      fft_fmax_hz      = 0.0;
+      int         win_ns           = 0;
+      int         buf_ns           = 0;
+      double      slope_analytical = 0.0;
+      double      slope_used       = 0.0;
+      double      slope_aux        = 0.0; // TIGER T-branch slope (0 for APV/TORA)
+      double      mc_rel_diff_pct  = 0.0;
+    };
+
+    std::string AsicCodeToName(int elec) {
+      if (elec == 0) return "APV";
+      if (elec == 1) return "TIGER";
+      if (elec == 2) return "TORA";
+      return "UNKNOWN";
+    }
+
+    std::string GetNoiseCachePath() {
+      const char* base = std::getenv("PARSIFAL");
+      if (!base || base[0] == '\0') base = std::getenv("PARSIFAL_home");
+      if (base && base[0] != '\0') {
+        return std::string(base) + "/src/Electronics/noise_calib.txt";
+      }
+      return "src/Electronics/noise_calib.txt";
+    }
+
+    bool ApproxEqual(double a, double b) {
+      const double scale = std::max(1.0, std::max(std::fabs(a), std::fabs(b)));
+      return std::fabs(a - b) <= 1e-5 * scale;
+    }
+
+    bool SameCacheKey(const NoiseCacheRow& a, const NoiseCacheRow& b) {
+      return a.version == b.version &&
+             a.asic == b.asic &&
+             a.shaper_order == b.shaper_order &&
+             ApproxEqual(a.tau_ns, b.tau_ns) &&
+             a.fft_active == b.fft_active &&
+             ApproxEqual(a.fft_fmin_hz, b.fft_fmin_hz) &&
+             ApproxEqual(a.fft_fmax_hz, b.fft_fmax_hz) &&
+             a.win_ns == b.win_ns &&
+             a.buf_ns == b.buf_ns;
+    }
+
+    std::vector<NoiseCacheRow> ReadNoiseCache(const std::string& path) {
+      std::vector<NoiseCacheRow> rows;
+      std::ifstream fin(path);
+      if (!fin.is_open()) return rows;
+      std::string line;
+      while (std::getline(fin, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream iss(line);
+        NoiseCacheRow r;
+        if (iss >> r.version >> r.asic >> r.shaper_order >> r.tau_ns >> r.fft_active
+                >> r.fft_fmin_hz >> r.fft_fmax_hz >> r.win_ns >> r.buf_ns
+                >> r.slope_analytical >> r.slope_used >> r.slope_aux >> r.mc_rel_diff_pct) {
+          rows.push_back(r);
+        }
+      }
+      return rows;
+    }
+
+    void WriteNoiseCache(const std::string& path,
+                         const std::vector<NoiseCacheRow>& rows) {
+      std::error_code ec;
+      std::filesystem::path p(path);
+      if (p.has_parent_path()) {
+        std::filesystem::create_directories(p.parent_path(), ec);
+      }
+      const std::string tmp_path = path + ".tmp." + std::to_string(::getpid());
+      std::ofstream fout(tmp_path, std::ios::out | std::ios::trunc);
+      if (!fout.is_open()) return;
+      fout << "# PARSIFAL Unified Gaussian White-Noise Calibration Cache (APV, TIGER, TORA)\n"
+           << "# Columns: version asic shaper_order tau_ns fft_active fft_fmin_hz fft_fmax_hz "
+           << "n_ns n_ns_buffer slope_analytical slope_used slope_aux mc_rel_diff_pct\n";
+      fout << std::fixed;
+      for (const auto& r : rows) {
+        fout << r.version << "  "
+             << std::left << std::setw(5) << r.asic << std::right << "  "
+             << r.shaper_order << "  "
+             << std::setw(10) << std::setprecision(6) << r.tau_ns << "  "
+             << r.fft_active << "  "
+             << std::setprecision(6) << r.fft_fmin_hz << "  "
+             << std::setprecision(6) << r.fft_fmax_hz << "  "
+             << r.win_ns << "  "
+             << r.buf_ns << "  "
+             << std::setw(10) << std::setprecision(6) << r.slope_analytical << "  "
+             << std::setw(10) << std::setprecision(6) << r.slope_used << "  "
+             << std::setw(10) << std::setprecision(6) << r.slope_aux << "  "
+             << std::setprecision(3) << r.mc_rel_diff_pct << "\n";
+      }
+      fout.close();
+      std::rename(tmp_path.c_str(), path.c_str());
+    }
+
+    // Chan's parallel Welford merge for deterministic variance accumulation
+    void MergeWelford(uint64_t& n_a, double& mean_a, double& m2_a,
+                      uint64_t n_b, double mean_b, double m2_b) {
+      if (n_b == 0) return;
+      if (n_a == 0) {
+        n_a = n_b;
+        mean_a = mean_b;
+        m2_a = m2_b;
+        return;
+      }
+      const uint64_t n_tot = n_a + n_b;
+      const double delta = mean_b - mean_a;
+      const double dn_a = static_cast<double>(n_a);
+      const double dn_b = static_cast<double>(n_b);
+      const double dn_t = static_cast<double>(n_tot);
+      mean_a += delta * (dn_b / dn_t);
+      m2_a += m2_b + delta * delta * (dn_a * dn_b / dn_t);
+      n_a = n_tot;
+    }
+  } // anonymous namespace
+
   Readout::Readout(int setup, int electronics, Geometry *geo):
     PrintInfo(true),
     PrintNTuple(true),
@@ -106,10 +264,17 @@ namespace PARSIFAL2{
         noise_amplitude = sqrt(pow(sigma_noise_fC,2) + pow(e_noise_amplitude_TIGER,2)) / slope;
       }
       if(Get_Electronics()==2){
-        // float slope = 43.48; // temporary value : to be tuned
-        float slope = (139.521-10064.3/(tau_TORA+77.102)) * 43.48/59.0906; //tau_TORA = shaping time 
-        noise_amplitude = sigma_noise_fC/slope; // TORA: STD sigma noise = slope * max amplitude input noise current  
-        //noise_amplitude = sqrt(pow(sigma_noise_fC,2) + pow(e_noise_amplitude_TORA,2)) / slope;  
+        // Fallback analytical slope before Update_param_TORA() completes full cached calibration + MC validation
+        const int total_ns = n_ns + n_ns_buffer;
+        double sum_h2 = 0.0;
+        for(int dt = 1; dt < total_ns; dt++){
+          const double h = (TORA_shaper_order == 3) ? TORA_shaper_3ord_unit(dt) : TORA_shaper_unit(dt);
+          sum_h2 += h * h;
+        }
+        const double slope = (sum_h2 > 0.0) ? std::sqrt(sum_h2) : 1.0;
+        const double sigma_tot = std::sqrt(sigma_noise_fC * sigma_noise_fC +
+                                           e_noise_amplitude_TORA * e_noise_amplitude_TORA);
+        noise_amplitude = static_cast<float>(sigma_tot / slope);
       }
     }
   };
@@ -395,9 +560,30 @@ namespace PARSIFAL2{
   
   void Readout::Simulate_Electronics(){
     Injection_External_Signal();
+    // Snapshot zero-signal channels before injecting noise for read-only in-situ ENC monitoring (all ASICs)
+    std::vector<uint8_t> empty_ch;
+    const bool monitor_ready = !NO_Noise && (Get_Electronics() == 0 || Get_Electronics() == 1 ||
+                                             (Get_Electronics() == 2 && gain_TORA > 0.0));
+    if(monitor_ready){
+      const size_t n_ch = channel.size();
+      const int total_ns = n_ns + n_ns_buffer;
+      empty_ch.assign(n_ch, 1);
+      for(size_t ich = 0; ich < n_ch; ich++){
+        const double* cur_buf = channel[ich]->Get_Histo_cur_buffer()->GetArray();
+        for(int it = 1; it <= total_ns; it++){
+          if(cur_buf[it] != 0.0){
+            empty_ch[ich] = 0;
+            break;
+          }
+        }
+      }
+    }
     Background();
     Filtering();
     Integration();
+    if(!empty_ch.empty()){
+      Accumulate_InSitu_Noise(empty_ch);
+    }
     Extract_Charge_Time();
     //if(Get_Electronics()==0) Simulate_APV();
     //if(Get_Electronics()==1) Simulate_TIGER();
@@ -490,6 +676,473 @@ namespace PARSIFAL2{
     for(size_t ich=0;ich<channel.size();ich++){
       channel.at(ich)->Set_Gain_TORA(gain_TORA);
     }
+
+    Finalize_Noise_Config();
+  }
+
+  void Readout::Finalize_Noise_Config(){
+    noise_report = NoiseReport{};
+    noise_report.electronics = Get_Electronics();
+    if(NO_Noise) return;
+
+    if(Use_Gaussian_Noise()){
+      Calibrate_And_Validate_Noise();
+      return;
+    }
+
+    // Legacy sinusoidal noise mode (default for APV/TIGER): record metadata only without touching noise_amplitude
+    const int elec = Get_Electronics();
+    const bool fft_active = (!NO_FFT && !(FFT_fmin == 0.0 && FFT_fmax == 0.0));
+    noise_report.gaussian_mode     = false;
+    noise_report.calibrated        = false;
+    noise_report.from_cache        = false;
+    noise_report.fft_active        = fft_active;
+    noise_report.fft_fmin_hz       = fft_active ? FFT_fmin : 0.0;
+    noise_report.fft_fmax_hz       = fft_active ? FFT_fmax : 0.0;
+    noise_report.white_noise_fC    = sigma_noise_fC;
+    noise_report.noise_amp_applied = noise_amplitude;
+    if(elec == 0){
+      noise_report.shaper_order  = 1;
+      noise_report.tau_ns        = tau_APV;
+      noise_report.elec_noise_fC = e_noise_amplitude_APV;
+      noise_report.slope_used    = 44.14;
+    } else if(elec == 1){
+      noise_report.shaper_order  = 0;
+      noise_report.tau_ns        = 0.0;
+      noise_report.elec_noise_fC = e_noise_amplitude_TIGER;
+      noise_report.slope_used    = 43.48;
+    }
+    noise_report.target_total_fC = std::sqrt(sigma_noise_fC * sigma_noise_fC +
+                                             noise_report.elec_noise_fC * noise_report.elec_noise_fC);
+  }
+
+  void Readout::Calibrate_And_Validate_Noise(){
+    const int elec       = Get_Electronics();
+    const int total_ns   = n_ns + n_ns_buffer;
+    const int n_out_bins = total_ns - (n_ns_buffer + 1); // matches jt in [n_ns_buffer+1 .. total_ns-1]
+    const bool fft_active = (!NO_FFT && !(FFT_fmin == 0.0 && FFT_fmax == 0.0));
+    const double key_fmin = fft_active ? FFT_fmin : 0.0;
+    const double key_fmax = fft_active ? FFT_fmax : 0.0;
+
+    int order = 0;
+    double tau_val = 0.0;
+    double elec_noise = 0.0;
+    const std::string asic_name = AsicCodeToName(elec);
+
+    // Build exact unit-gain (fC/fC) shaper kernel(s) with the same 1e-6 truncation as Integration()
+    auto compute_klen = [](const std::vector<double>& k) -> int {
+      double k_max = 0.0;
+      for(double v : k) k_max = std::max(k_max, std::fabs(v));
+      if(k_max == 0.0) return 0;
+      const double eps = 1e-6 * k_max;
+      int last = 0;
+      for(int dt = 0; dt < static_cast<int>(k.size()); dt++){
+        if(std::fabs(k[dt]) > eps) last = dt;
+      }
+      return last + 1;
+    };
+
+    std::vector<double> h_unit(total_ns, 0.0);
+    std::vector<double> h_aux;
+    if(elec == 0){
+      order      = 1;
+      tau_val    = tau_APV;
+      elec_noise = e_noise_amplitude_APV;
+      for(int dt = 0; dt < total_ns; dt++) h_unit[dt] = APV_shaper(dt);
+    } else if(elec == 1){
+      order      = 0;
+      tau_val    = 0.0;
+      elec_noise = e_noise_amplitude_TIGER;
+      h_aux.assign(total_ns, 0.0);
+      for(int dt = 0; dt < total_ns; dt++){
+        h_unit[dt] = E_branch(dt) / gain_TIGER;
+        h_aux[dt]  = T_branch(dt) / gain_TIGER;
+      }
+    } else if(elec == 2){
+      order      = (TORA_shaper_order == 3) ? 3 : 1;
+      tau_val    = tau_TORA;
+      elec_noise = e_noise_amplitude_TORA;
+      for(int dt = 0; dt < total_ns; dt++){
+        h_unit[dt] = (order == 3) ? TORA_shaper_3ord_unit(dt) : TORA_shaper_unit(dt);
+      }
+    } else {
+      return;
+    }
+
+    const int klen = compute_klen(h_unit);
+    const int klen_aux = h_aux.empty() ? 0 : compute_klen(h_aux);
+
+    // Helper: exact finite-window analytical slope (no-FFT or Parseval DFT estimate with FFT)
+    auto compute_analytical_slope = [&](const std::vector<double>& k, int kl) -> double {
+      if(kl <= 0) return 0.0;
+      if(!fft_active){
+        std::vector<double> h2_cum(total_ns, 0.0);
+        double acc = 0.0;
+        for(int dt = 0; dt < total_ns; dt++){
+          if(dt < kl) acc += k[dt] * k[dt];
+          h2_cum[dt] = acc;
+        }
+        double mean_h2 = 0.0;
+        for(int jt = n_ns_buffer + 1; jt < total_ns; jt++){
+          mean_h2 += h2_cum[jt - 1];
+        }
+        mean_h2 /= static_cast<double>(n_out_bins);
+        return (mean_h2 > 0.0) ? std::sqrt(mean_h2) : 0.0;
+      }
+      int nfft = total_ns;
+      TVirtualFFT* fft_k = TVirtualFFT::FFT(1, &nfft, "R2C EX");
+      std::vector<double> k_in(total_ns, 0.0);
+      for(int dt = 0; dt < kl; dt++) k_in[dt] = k[dt];
+      fft_k->SetPoints(k_in.data());
+      fft_k->Transform();
+      const int n_freq_bins = (total_ns / 2) + 1;
+      std::vector<double> re_k(n_freq_bins), im_k(n_freq_bins);
+      fft_k->GetPointsComplex(re_k.data(), im_k.data());
+      delete fft_k;
+      const double fs_hz = 1e9;
+      double parseval_sum = 0.0;
+      for(int fk = 0; fk < n_freq_bins; fk++){
+        const double f_hz = static_cast<double>(fk) * fs_hz / total_ns;
+        if(f_hz < key_fmin || f_hz > key_fmax) continue;
+        const double mag2 = re_k[fk] * re_k[fk] + im_k[fk] * im_k[fk];
+        const double weight = (fk == 0 || (total_ns % 2 == 0 && fk == n_freq_bins - 1)) ? 1.0 : 2.0;
+        parseval_sum += weight * mag2;
+      }
+      const double mean_h2_fft = parseval_sum / static_cast<double>(total_ns);
+      return (mean_h2_fft > 0.0) ? std::sqrt(mean_h2_fft) : 0.0;
+    };
+
+    double slope_analytical = compute_analytical_slope(h_unit, klen);
+    if(slope_analytical <= 0.0) slope_analytical = 1.0;
+    double slope_aux_analytical = h_aux.empty() ? 0.0 : compute_analytical_slope(h_aux, klen_aux);
+
+    // Helper: deterministic toy-MC through Gaussian white noise -> optional FFT -> shaper convolution
+    auto run_toy_mc_std = [&](const std::vector<double>& k, int kl,
+                              double sigma_in, UInt_t seed_base, int n_traces) -> double {
+      std::vector<std::vector<double>> traces(n_traces, std::vector<double>(total_ns, 0.0));
+      #pragma omp parallel for
+      for(int itoy = 0; itoy < n_traces; itoy++){
+        TRandom3 r_toy(seed_base + static_cast<UInt_t>(itoy));
+        double* tr = traces[itoy].data();
+        for(int it = 0; it < total_ns; it++){
+          tr[it] = r_toy.Gaus(0.0, sigma_in);
+        }
+      }
+
+      if(fft_active){
+        int nbin = total_ns;
+        TVirtualFFT* fft_r2c = TVirtualFFT::FFT(1, &nbin, "R2C EX");
+        TVirtualFFT* fft_c2r = TVirtualFFT::FFT(1, &nbin, "C2R EX");
+        const int n_freq_bins = (nbin / 2) + 1;
+        std::vector<double> re_out(n_freq_bins);
+        std::vector<double> im_out(n_freq_bins);
+        std::vector<double> wf_raw(nbin);
+        const double fs_hz = 1e9;
+        for(int itoy = 0; itoy < n_traces; itoy++){
+          fft_r2c->SetPoints(traces[itoy].data());
+          fft_r2c->Transform();
+          fft_r2c->GetPointsComplex(re_out.data(), im_out.data());
+          for(int fk = 0; fk < n_freq_bins; fk++){
+            const double f_hz = static_cast<double>(fk) * fs_hz / nbin;
+            if(f_hz < key_fmin || f_hz > key_fmax){
+              re_out[fk] = 0.0;
+              im_out[fk] = 0.0;
+            }
+          }
+          fft_c2r->SetPointsComplex(re_out.data(), im_out.data());
+          fft_c2r->Transform();
+          fft_c2r->GetPoints(wf_raw.data());
+          for(int ii = 0; ii < nbin; ii++){
+            traces[itoy][ii] = wf_raw[ii] / nbin;
+          }
+        }
+        delete fft_r2c;
+        delete fft_c2r;
+      }
+
+      struct ToyStats { uint64_t n = 0; double mean = 0.0; double m2 = 0.0; };
+      std::vector<ToyStats> stats(n_traces);
+      const double* __restrict__ k_ptr = k.data();
+      #pragma omp parallel for
+      for(int itoy = 0; itoy < n_traces; itoy++){
+        const double* __restrict__ in = traces[itoy].data();
+        std::vector<double> out(n_ns, 0.0);
+        double* __restrict__ out_ptr = out.data();
+        for(int it = 1; it < total_ns; it++){
+          const double val = in[it - 1];
+          if(val == 0.0) continue;
+          const int jt_start = (it > n_ns_buffer) ? it : (n_ns_buffer + 1);
+          const int jt_end   = std::min(total_ns, it + kl);
+          for(int jt = jt_start; jt < jt_end; jt++){
+            out_ptr[jt - n_ns_buffer] += val * k_ptr[jt - it];
+          }
+        }
+        uint64_t cnt = 0;
+        double mean = 0.0;
+        double m2 = 0.0;
+        for(int b = 1; b < n_ns; b++){
+          cnt++;
+          const double delta = out_ptr[b] - mean;
+          mean += delta / static_cast<double>(cnt);
+          m2 += delta * (out_ptr[b] - mean);
+        }
+        stats[itoy] = {cnt, mean, m2};
+      }
+
+      uint64_t tot_n = 0;
+      double tot_mean = 0.0;
+      double tot_m2 = 0.0;
+      for(int itoy = 0; itoy < n_traces; itoy++){
+        MergeWelford(tot_n, tot_mean, tot_m2, stats[itoy].n, stats[itoy].mean, stats[itoy].m2);
+      }
+      return (tot_n > 1) ? std::sqrt(tot_m2 / static_cast<double>(tot_n)) : 0.0;
+    };
+
+    const std::string cache_path = GetNoiseCachePath();
+    NoiseCacheRow query;
+    query.version      = kNoiseCacheVersion;
+    query.asic         = asic_name;
+    query.shaper_order = order;
+    query.tau_ns       = tau_val;
+    query.fft_active   = fft_active ? 1 : 0;
+    query.fft_fmin_hz  = key_fmin;
+    query.fft_fmax_hz  = key_fmax;
+    query.win_ns       = n_ns;
+    query.buf_ns       = n_ns_buffer;
+
+    const double mc_white_req = (sigma_noise_fC > 0.0) ? sigma_noise_fC : 1.0;
+    bool from_cache = false;
+    double slope_used = slope_analytical;
+    double slope_aux = slope_aux_analytical;
+    double mc_white_meas = mc_white_req;
+    double mc_rel_diff_pct = 0.0;
+
+    {
+      ScopedFileLock lock("/tmp/parsifal_noise_calib.lock");
+      std::vector<NoiseCacheRow> rows = ReadNoiseCache(cache_path);
+      auto it_found = std::find_if(rows.begin(), rows.end(), [&](const NoiseCacheRow& r) {
+        return SameCacheKey(r, query);
+      });
+
+      if(!Recalib_Noise && it_found != rows.end() && it_found->slope_used > 0.0){
+        from_cache      = true;
+        slope_used      = it_found->slope_used;
+        slope_aux       = it_found->slope_aux;
+        mc_rel_diff_pct = it_found->mc_rel_diff_pct;
+        mc_white_meas   = mc_white_req * (1.0 + 0.01 * mc_rel_diff_pct);
+      } else {
+        from_cache = false;
+        if(!fft_active){
+          slope_used = slope_analytical;
+          slope_aux  = slope_aux_analytical;
+          mc_white_meas = run_toy_mc_std(h_unit, klen, mc_white_req / slope_used, 987654u, kNoiseToyTraces);
+          mc_rel_diff_pct = 100.0 * (mc_white_meas - mc_white_req) / mc_white_req;
+        } else {
+          const double slope_mc = run_toy_mc_std(h_unit, klen, 1.0, 987654u, kNoiseToyTraces);
+          slope_used = (slope_mc > 0.0) ? slope_mc : slope_analytical;
+          if(!h_aux.empty()){
+            const double slope_aux_mc = run_toy_mc_std(h_aux, klen_aux, 1.0, 987654u, kNoiseToyTraces);
+            slope_aux = (slope_aux_mc > 0.0) ? slope_aux_mc : slope_aux_analytical;
+          }
+          mc_white_meas = run_toy_mc_std(h_unit, klen, mc_white_req / slope_used, 1987654u, kNoiseToyTraces / 2);
+          mc_rel_diff_pct = 100.0 * (mc_white_meas - mc_white_req) / mc_white_req;
+        }
+
+        query.slope_analytical = slope_analytical;
+        query.slope_used       = slope_used;
+        query.slope_aux        = slope_aux;
+        query.mc_rel_diff_pct  = mc_rel_diff_pct;
+        if(it_found != rows.end()){
+          *it_found = query;
+        } else {
+          rows.push_back(query);
+        }
+        WriteNoiseCache(cache_path, rows);
+      }
+    }
+
+    // Combine requested white noise (Noise_fC) and ASIC intrinsic electronics noise in quadrature
+    const double sigma_tot_fC = std::sqrt(sigma_noise_fC * sigma_noise_fC +
+                                          elec_noise * elec_noise);
+    noise_amplitude = static_cast<float>(sigma_tot_fC / slope_used);
+
+    noise_report = NoiseReport{};
+    noise_report.electronics       = elec;
+    noise_report.gaussian_mode     = true;
+    noise_report.calibrated        = true;
+    noise_report.from_cache        = from_cache;
+    noise_report.shaper_order      = order;
+    noise_report.tau_ns            = tau_val;
+    noise_report.fft_fmin_hz       = key_fmin;
+    noise_report.fft_fmax_hz       = key_fmax;
+    noise_report.fft_active        = fft_active;
+    noise_report.white_noise_fC    = sigma_noise_fC;
+    noise_report.elec_noise_fC     = elec_noise;
+    noise_report.target_total_fC   = sigma_tot_fC;
+    noise_report.slope_analytical  = slope_analytical;
+    noise_report.slope_used        = slope_used;
+    noise_report.slope_aux         = slope_aux;
+    noise_report.mc_white_req_fC   = mc_white_req;
+    noise_report.mc_white_meas_fC  = mc_white_meas;
+    noise_report.mc_rel_diff_pct   = mc_rel_diff_pct;
+    noise_report.noise_amp_applied = noise_amplitude;
+
+    std::ios::fmtflags old_flags = cout.flags();
+    std::streamsize old_prec = cout.precision();
+    cout << fixed << setprecision(3)
+         << "[" << asic_name << " Noise] order=" << order
+         << ", tau=" << setprecision(1) << tau_val << " ns"
+         << (fft_active ? Form(", FFT=[%.0f, %.0f] Hz", key_fmin, key_fmax) : ", FFT=OFF")
+         << " | slope=" << setprecision(4) << slope_used;
+    if(elec == 1 && slope_aux > 0.0){
+      cout << " (E), " << slope_aux << " (T)";
+    }
+    cout << (from_cache ? " [cache]" : " [calibrated+validated]")
+         << " | white_MC_diff=" << showpos << setprecision(2) << mc_rel_diff_pct << "%" << noshowpos << "\n"
+         << "[" << asic_name << " Noise] white=" << setprecision(3) << sigma_noise_fC
+         << " fC (+) elec=" << elec_noise
+         << " fC -> target_ENC=" << sigma_tot_fC
+         << " fC (noise_amp=" << setprecision(5) << noise_amplitude << ")\n";
+    if(!from_cache && std::fabs(mc_rel_diff_pct) > kNoiseWarnPct){
+      cout << "WARNING: " << asic_name << " toy-MC white-noise validation deviated by "
+           << showpos << setprecision(2) << mc_rel_diff_pct << "%" << noshowpos
+           << " (tolerance +/-" << setprecision(1) << kNoiseWarnPct << "%).\n";
+    }
+    cout.flags(old_flags);
+    cout.precision(old_prec);
+  }
+
+  void Readout::Accumulate_InSitu_Noise(const std::vector<uint8_t>& empty_ch){
+    const size_t n_ch = channel.size();
+    const int elec = Get_Electronics();
+    if(n_ch == 0 || empty_ch.size() != n_ch) return;
+    if(elec == 2 && gain_TORA <= 0.0) return;
+
+    struct ChNoiseStats {
+      uint64_t n = 0;
+      double   mean = 0.0;
+      double   m2 = 0.0;
+      uint8_t  above_thr = 0;
+      uint64_t aux_n = 0;
+      double   aux_mean = 0.0;
+      double   aux_m2 = 0.0;
+      uint8_t  aux_above_thr = 0;
+    };
+    std::vector<ChNoiseStats> per_ch(n_ch);
+
+    const double inv_gain = (elec == 0) ? 1.0 : ((elec == 1) ? (1.0 / gain_TIGER) : (1.0 / static_cast<double>(gain_TORA)));
+    const double thr_main = (elec == 0) ? threshold_fC : ((elec == 1) ? static_cast<double>(thrE_TIGER) : static_cast<double>(thrRise_TORA));
+    const double thr_aux  = (elec == 1) ? static_cast<double>(thrT_TIGER) : 0.0;
+
+    #pragma omp parallel for
+    for(size_t ich = 0; ich < n_ch; ich++){
+      if(!empty_ch[ich]) continue;
+      const double* __restrict__ wf_main = nullptr;
+      const double* __restrict__ wf_aux  = nullptr;
+      if(elec == 0){
+        wf_main = channel[ich]->Get_Histo_int_apv()->GetArray();
+      } else if(elec == 1){
+        wf_main = channel[ich]->Get_Histo_tiger_E()->GetArray();
+        wf_aux  = channel[ich]->Get_Histo_tiger_T()->GetArray();
+      } else if(elec == 2){
+        wf_main = channel[ich]->Get_Histo_int_tora()->GetArray();
+      } else {
+        continue;
+      }
+
+      uint64_t cnt = 0;
+      double mean = 0.0;
+      double m2 = 0.0;
+      double vmax = -1e30;
+      for(int b = 1; b < n_ns; b++){
+        const double v = wf_main[b];
+        if(v > vmax) vmax = v;
+        const double q = v * inv_gain;
+        cnt++;
+        const double delta = q - mean;
+        mean += delta / static_cast<double>(cnt);
+        m2 += delta * (q - mean);
+      }
+      per_ch[ich].n = cnt;
+      per_ch[ich].mean = mean;
+      per_ch[ich].m2 = m2;
+      per_ch[ich].above_thr = (vmax > thr_main) ? 1 : 0;
+
+      if(wf_aux){
+        uint64_t acnt = 0;
+        double amean = 0.0;
+        double am2 = 0.0;
+        double avmax = -1e30;
+        for(int b = 1; b < n_ns; b++){
+          const double v = wf_aux[b];
+          if(v > avmax) avmax = v;
+          const double q = v * inv_gain;
+          acnt++;
+          const double delta = q - amean;
+          amean += delta / static_cast<double>(acnt);
+          am2 += delta * (q - amean);
+        }
+        per_ch[ich].aux_n = acnt;
+        per_ch[ich].aux_mean = amean;
+        per_ch[ich].aux_m2 = am2;
+        per_ch[ich].aux_above_thr = (avmax > thr_aux) ? 1 : 0;
+      }
+    }
+
+    // Deterministic sequential merge into noise_report
+    for(size_t ich = 0; ich < n_ch; ich++){
+      if(per_ch[ich].n == 0) continue;
+      MergeWelford(noise_report.insitu_n_samples,
+                   noise_report.insitu_mean_fC,
+                   noise_report.insitu_m2_fC2,
+                   per_ch[ich].n, per_ch[ich].mean, per_ch[ich].m2);
+      noise_report.insitu_n_empty_ch++;
+      if(per_ch[ich].above_thr) noise_report.insitu_n_empty_above_thr++;
+      if(per_ch[ich].aux_n > 0){
+        MergeWelford(noise_report.insitu_aux_n_samples,
+                     noise_report.insitu_aux_mean_fC,
+                     noise_report.insitu_aux_m2_fC2,
+                     per_ch[ich].aux_n, per_ch[ich].aux_mean, per_ch[ich].aux_m2);
+        if(per_ch[ich].aux_above_thr) noise_report.insitu_aux_above_thr++;
+      }
+    }
+  }
+
+  void Readout::Print_Noise_Summary() const {
+    if(NO_Noise || noise_report.insitu_n_empty_ch == 0) return;
+    const std::string asic_name = AsicCodeToName(Get_Electronics());
+    const double meas_std = noise_report.Get_InSitu_Std_fC();
+    const double target   = noise_report.target_total_fC;
+    const double rel_pct  = (target > 0.0) ? 100.0 * (meas_std - target) / target : 0.0;
+    std::ios::fmtflags old_flags = cout.flags();
+    std::streamsize old_prec = cout.precision();
+    cout << "---- " << asic_name << " Noise Verification ----\n"
+         << fixed << setprecision(3)
+         << "Noise model            : "
+         << (noise_report.gaussian_mode ? "Gaussian white noise (calibrated)" : "Legacy 50-sinusoid (read-only monitor)") << "\n"
+         << "White noise (run_list) : " << noise_report.white_noise_fC << " fC\n"
+         << "Electronics noise      : " << noise_report.elec_noise_fC << " fC\n"
+         << "Target total ENC       : " << target << " fC\n";
+    if(noise_report.calibrated){
+      cout << "Calibrated slope       : " << setprecision(4) << noise_report.slope_used;
+      if(Get_Electronics() == 1 && noise_report.slope_aux > 0.0){
+        cout << " (E), " << noise_report.slope_aux << " (T)";
+      }
+      cout << (noise_report.from_cache ? " (cache" : " (fresh MC")
+           << ", white_MC_diff=" << showpos << setprecision(2) << noise_report.mc_rel_diff_pct << "%" << noshowpos << ")\n";
+    }
+    cout << "In-situ measured ENC   : " << setprecision(3) << meas_std << " fC"
+         << (Get_Electronics() == 1 ? " [E-branch]" : "")
+         << " (diff=" << showpos << setprecision(2) << rel_pct << "%" << noshowpos
+         << ", N_empty_ch=" << noise_report.insitu_n_empty_ch
+         << ", fake>thr=" << setprecision(3) << noise_report.Get_InSitu_FakeRate_Pct() << "%)\n";
+    if(Get_Electronics() == 1 && noise_report.insitu_aux_n_samples > 1){
+      cout << "In-situ T-branch ENC   : " << setprecision(3) << noise_report.Get_InSitu_Aux_Std_fC()
+           << " fC (fake>thrT=" << noise_report.Get_InSitu_Aux_FakeRate_Pct() << "%)\n";
+    }
+    cout << "---------------------------------\n";
+    cout.flags(old_flags);
+    cout.precision(old_prec);
   }
 
   /*
@@ -529,6 +1182,13 @@ namespace PARSIFAL2{
     for(size_t ich = 0; ich < n_ch; ich++){
       TRandom3 r_local(seeds[ich]);
       double* __restrict__ buf = channel[ich]->Get_Histo_cur_buffer()->GetArray();
+      if(Use_Gaussian_Noise()){
+        // True i.i.d. Gaussian white noise per 1 ns bin (always ON for TORA; opt-in via --gaussian-noise 1 for APV/TIGER)
+        for(int itime = 1; itime <= total_ns; itime++){
+          buf[itime] += r_local.Gaus(0.0, noise_amplitude);
+        }
+        continue;
+      }
       if(noise_1_over_f){
         const int max_freq = 1e6; // 1 GHz
         for(int itime = 1; itime <= total_ns; itime++){

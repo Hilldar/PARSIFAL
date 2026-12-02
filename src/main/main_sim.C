@@ -13,6 +13,10 @@ static double g_override_it_length = -1.0;
 static double g_override_it_ratio = -1.0;
 static double g_override_gain_fctr = -1.0;
 static double g_override_space_diff = -1.0;
+static double g_override_res_sq = -1.0;
+static double g_override_res_d1 = -1.0;
+static double g_override_res_eps = -1.0;
+static double g_override_res_hq = -1.0;
 
 using namespace PARSIFAL2;
 
@@ -51,14 +55,15 @@ static string GetElectronicsName(int code) {
 
 // Write human-readable simulation metadata, run configuration, and timing to data/<run>/info_sim_angle<angle>.txt
 static void Write_InfoSim(const string& info_path,
-                          const string var[25],
+                          const string var[27],
                           int angle_deg,
                           double angle_rad,
                           const TString& root_outfile,
                           const string& start_datetime,
                           const string& end_datetime,
                           double sim_run_sec,
-                          double total_elapsed_sec) {
+                          double total_elapsed_sec,
+                          const NoiseReport& noise_rep) {
   ofstream info(info_path, ios::out | ios::trunc);
   if (!info.is_open()) {
     cerr << "ERROR: Could not open " << info_path << " for writing." << endl;
@@ -66,7 +71,7 @@ static void Write_InfoSim(const string& info_path,
   }
 
   int n_events   = stoi(var[1]);
-  int elec_code  = static_cast<int>(stod(var[22]));
+  int elec_code  = static_cast<int>(stod(var[24]));
   double ms_per_evt = (n_events > 0) ? (sim_run_sec * 1000.0 / n_events) : 0.0;
   auto on_off = [](bool active) { return active ? "ON" : "OFF"; };
 
@@ -93,40 +98,83 @@ static void Write_InfoSim(const string& info_path,
        << "[Detector & Physics Configuration]\n"
        << "Electronics (ASIC)         : " << GetElectronicsName(elec_code)
        << " (code " << elec_code << ")\n"
-       << "Strip Pitch                : " << var[23] << " mm\n"
-       << "Drift Gap                  : " << var[24] << " mm"
+       << "Strip Pitch                : " << var[25] << " mm\n"
+       << "Drift Gap                  : " << var[26] << " mm"
        << (g_override_drift_gap > 0.0 ? " (CLI override)\n" : " (from run_list.txt)\n")
-       << "Mean Detector Gain         : " << var[7] << "\n"
+       << "Mean Detector Gain         : " << var[9] << "\n"
        << "Gain Tuning Factor         : " << var[2] << "\n"
        << "Spatial Diffusion Factor   : " << var[3] << "\n"
        << "Temporal Diffusion Factor  : " << var[4] << "\n"
-       << "Ion Tail Length            : " << var[10] << " ns\n"
-       << "Ion Tail Slow/Total Ratio  : " << var[11] << "\n"
+       << "Ion Tail Length            : " << var[12] << " ns\n"
+       << "Ion Tail Slow/Total Ratio  : " << var[13] << "\n"
        << "Ion Tail Mode              : " << (Get_Effective_Ion_Tail_Mode() == 1 ? "exponential (1)" : "boxcar (0)") << "\n"
        << "Drift Time Slope (uRWELL)  : " << Get_Effective_Drift_Time_Slope() << " ns/cm\n\n"
 
        << "[Resistive Layer]\n"
        << "Resistive Model            : Riegler (2016) Multilayer Exact\n"
-       << "Riegler Insulator (d1)     : " << Riegler_d1_mm << " mm (eps_r1 = " << Riegler_eps_r1 << ")\n"
-       << "Riegler Avalanche h_q      : " << Riegler_hq_mm << " mm\n"
-       << "Riegler DLC R_sq           : " << Riegler_Rsq_MOhm << " MOhm/sq\n"
+       << "Resistive DLC R_sq         : " << Resistive_sq_MOhm << " MOhm/sq\n"
+       << "Resistive Insulator (d1)   : " << Resistive_d1_mm << " mm (eps_r1 = " << Resistive_eps_r1 << ")\n"
+       << "Resistive Avalanche h_q    : " << Resistive_hq_mm << " mm\n"
        << "Resistive Sub-Strip Bins   : " << Get_Effective_SubStrip_Bins() << "\n\n"
 
        << "[Noise & Frequency Filter]\n"
-       << "Noise                      : " << var[8] << " fC\n"
-       << "General Threshold          : " << var[9] << " fC\n"
-       << "FFT High-Pass Min Freq     : " << var[20] << " Hz\n"
-       << "FFT Low-Pass Max Freq      : " << var[21] << " Hz\n\n"
+       << "Noise                      : " << var[10] << " fC\n"
+       << "General Threshold          : " << var[11] << " fC\n"
+       << "FFT High-Pass Min Freq     : " << var[22] << " Hz\n"
+       << "FFT Low-Pass Max Freq      : " << var[23] << " Hz\n\n";
 
-       << "[ASIC Parameters]\n"
-       << "APV Pedestal Std           : " << var[12] << "\n"
-       << "APV Threshold Factor       : " << var[13] << "\n"
-       << "TIGER E-Branch Threshold   : " << var[14] << " fC\n"
-       << "TIGER T-Branch Threshold   : " << var[15] << " fC\n"
-       << "TORA Rising Threshold      : " << var[16] << " fC\n"
-       << "TORA Trailing Threshold    : " << var[17] << " fC\n"
-       << "TORA Gain                  : " << var[18] << " mV/fC\n"
-       << "TORA Shaping Time (tau)    : " << var[19] << " ns\n\n"
+  if (!NO_Noise && noise_rep.insitu_n_empty_ch > 0) {
+    const double insitu_std = noise_rep.Get_InSitu_Std_fC();
+    const double insitu_diff_pct = (noise_rep.target_total_fC > 0.0)
+                                       ? 100.0 * (insitu_std - noise_rep.target_total_fC) / noise_rep.target_total_fC
+                                       : 0.0;
+    info << "[" << GetElectronicsName(elec_code) << " Noise Calibration & Verification]\n"
+         << fixed << setprecision(3)
+         << "Noise Model                : "
+         << (noise_rep.gaussian_mode ? "Gaussian white noise (i.i.d. per 1 ns bin)\n"
+                                     : "Legacy 50-sinusoid (read-only in-situ monitor)\n")
+         << "White Noise (run_list)     : " << noise_rep.white_noise_fC << " fC\n"
+         << "Electronics Noise          : " << noise_rep.elec_noise_fC << " fC\n"
+         << "Target Total ENC           : " << noise_rep.target_total_fC << " fC\n";
+    if (noise_rep.calibrated) {
+      info << setprecision(4)
+           << "Analytical Slope           : " << noise_rep.slope_analytical << "\n"
+           << "Calibrated Slope Used      : " << noise_rep.slope_used;
+      if (elec_code == 1 && noise_rep.slope_aux > 0.0) {
+        info << " (E-branch), " << noise_rep.slope_aux << " (T-branch)";
+      }
+      info << (noise_rep.from_cache ? " (from src/Electronics/noise_calib.txt cache)\n"
+                                    : " (freshly calibrated & cached)\n")
+           << setprecision(2)
+           << "Toy-MC White Noise Diff    : " << showpos << noise_rep.mc_rel_diff_pct << "%" << noshowpos << "\n";
+    }
+    info << setprecision(5)
+         << "Input Noise Amplitude      : " << noise_rep.noise_amp_applied << "\n"
+         << setprecision(3)
+         << "In-Situ Measured ENC       : " << insitu_std << " fC"
+         << (elec_code == 1 ? " [E-branch]" : "")
+         << " (diff " << showpos << setprecision(2) << insitu_diff_pct << "%" << noshowpos
+         << ", N_empty_ch = " << noise_rep.insitu_n_empty_ch << ")\n"
+         << setprecision(3)
+         << "In-Situ Fake Rate > Thr    : " << noise_rep.Get_InSitu_FakeRate_Pct() << "% ("
+         << noise_rep.insitu_n_empty_above_thr << " / " << noise_rep.insitu_n_empty_ch << ")\n";
+    if (elec_code == 1 && noise_rep.insitu_aux_n_samples > 1) {
+      info << setprecision(3)
+           << "In-Situ T-Branch ENC       : " << noise_rep.Get_InSitu_Aux_Std_fC() << " fC (fake > ThrT = "
+           << noise_rep.Get_InSitu_Aux_FakeRate_Pct() << "%)\n";
+    }
+    info << "\n";
+  }
+
+  info << "[ASIC Parameters]\n"
+       << "APV Pedestal Std           : " << var[14] << "\n"
+       << "APV Threshold Factor       : " << var[15] << "\n"
+       << "TIGER E-Branch Threshold   : " << var[16] << " fC\n"
+       << "TIGER T-Branch Threshold   : " << var[17] << " fC\n"
+       << "TORA Rising Threshold      : " << var[18] << " fC\n"
+       << "TORA Trailing Threshold    : " << var[19] << " fC\n"
+       << "TORA Gain                  : " << var[20] << " mV/fC\n"
+       << "TORA Shaping Time (tau)    : " << var[21] << " ns\n\n"
 
        << "[Runtime Simulation Flags (Common.h / CLI)]\n"
        << "Fast Simulation            : " << on_off(fast_simulation) << "\n"
@@ -165,45 +213,46 @@ void Run_i(string folder_i, int angle_i){
   double aangle = angle_i*TMath::DegToRad();
   ifstream infile;
   infile.open("run_list.txt", ios::in);
-  const int var_size = 25;
+  const int var_size = 27;
   string var[var_size];
   // 0  -> runID
   // 1  -> nEvent
   // 2  -> Gain Factor
   // 3  -> Space Diffusion Factor
   // 4  -> Time  Diffusion Factor
-  // 5  -> Resistive RC [ns] (legacy fallback if --riegler-rsq <= 0)
-  // 6  -> Resistive Sigma0 [mm] (legacy fallback if --riegler-rsq <= 0)
-  // 7  -> Mean Detector Gain
-  // 8  -> Noise [fC]
-  // 9  -> Threshold [fC]
-  // 10 -> Ion Tail signal length [ns]
-  // 11 -> Ratio signal Slow(ion) over Fast(electron)+Slow(ion)
-  // 12 -> APV ped
-  // 13 -> APV threshold user factor
-  // 14 -> TIGER v_thr E [fC]
-  // 15 -> TIGER v_thr T [fC]
-  // 16 -> TORA v_thr rise [fC]
-  // 17 -> TORA v_thr trail [fC]
-  // 18 -> TORA gain [mV/fC]
-  // 19 -> TORA peak_time (tau) [ns]
-  // 20 -> FFT min freq. cut [Hz]
-  // 21 -> FFT max freq. cut [Hz]
-  // 22 -> Electronics (0=APV, 1=TIGER, 2=TORA)
-  // 23 -> Strip Pitch [mm]
-  // 24 -> Drift Gap [mm]
+  // 5  -> Resistive_sq_MOhm [MOhm/sq]
+  // 6  -> Resistive_d1_mm [mm]
+  // 7  -> Resistive_eps_r1
+  // 8  -> Resistive_hq_mm [mm]
+  // 9  -> Mean Detector Gain
+  // 10 -> Noise [fC]
+  // 11 -> Threshold [fC]
+  // 12 -> Ion Tail signal length [ns]
+  // 13 -> Ratio signal Slow(ion) over Fast(electron)+Slow(ion)
+  // 14 -> APV ped
+  // 15 -> APV threshold user factor
+  // 16 -> TIGER v_thr E [fC]
+  // 17 -> TIGER v_thr T [fC]
+  // 18 -> TORA v_thr rise [fC]
+  // 19 -> TORA v_thr trail [fC]
+  // 20 -> TORA gain [mV/fC]
+  // 21 -> TORA peak_time (tau) [ns]
+  // 22 -> FFT min freq. cut [Hz]
+  // 23 -> FFT max freq. cut [Hz]
+  // 24 -> Electronics (0=APV, 1=TIGER, 2=TORA)
+  // 25 -> Strip Pitch [mm]
+  // 26 -> Drift Gap [mm]
   var[0]="?";
   string line;
   while(getline(infile, line)){
     istringstream iss(line);
     if(!(iss >> var[0] >> var[1] >> var[2] >> var[3] >> var[4] >> var[5] >> var[6] >> var[7]
              >> var[8] >> var[9] >> var[10] >> var[11] >> var[12] >> var[13] >> var[14] >> var[15]
-             >> var[16] >> var[17] >> var[18] >> var[19] >> var[20] >> var[21] >> var[22] >> var[23])){
+             >> var[16] >> var[17] >> var[18] >> var[19] >> var[20] >> var[21] >> var[22] >> var[23]
+             >> var[24] >> var[25] >> var[26])){
       var[0]="?";
       continue;
     }
-    // Optional column 24: Drift_Gap [mm] (default 6.0 mm for legacy 24-column files)
-    if(!(iss >> var[24])) var[24] = "6.0";
     if(var[0]==folder_i) {
       nshot = stoi(var[1]);
       break;
@@ -221,18 +270,26 @@ void Run_i(string folder_i, int angle_i){
   if(g_override_drift_gap > 0.0) {
     ostringstream oss;
     oss << g_override_drift_gap;
-    var[24] = oss.str();
+    var[26] = oss.str();
   }
   auto apply_override = [](double ov, string& dst) {
     if(ov >= 0.0) { ostringstream oss; oss << ov; dst = oss.str(); }
   };
-  apply_override(g_override_it_length,  var[10]);
-  apply_override(g_override_it_ratio,   var[11]);
+  apply_override(g_override_it_length,  var[12]);
+  apply_override(g_override_it_ratio,   var[13]);
   apply_override(g_override_gain_fctr,  var[2]);
   apply_override(g_override_space_diff, var[3]);
-  const double drift_gap_mm = stod(var[24]);
+  apply_override(g_override_res_sq,     var[5]);
+  apply_override(g_override_res_d1,     var[6]);
+  apply_override(g_override_res_eps,    var[7]);
+  apply_override(g_override_res_hq,     var[8]);
+  Resistive_sq_MOhm = stod(var[5]);
+  Resistive_d1_mm   = stod(var[6]);
+  Resistive_eps_r1  = stod(var[7]);
+  Resistive_hq_mm   = stod(var[8]);
+  const double drift_gap_mm = stod(var[26]);
   if(drift_gap_mm <= 0.0) {
-    cerr << "ERROR: Drift_Gap must be > 0 mm (got " << var[24] << ")" << endl;
+    cerr << "ERROR: Drift_Gap must be > 0 mm (got " << var[26] << ")" << endl;
     return;
   }
   if(g_override_nevents > 0) {
@@ -263,8 +320,8 @@ void Run_i(string folder_i, int angle_i){
     rwell->Set_Particle_AngleXZ(aangle);
     rwell->Set_OutfileName(folder_i,name_ang);
     rwell->Set_nShots(stoi(var[1])); 
-    rwell->Set_Electronics(stod(var[22]));
-    rwell->Set_Strip_Pitch(stod(var[23]));
+    rwell->Set_Electronics(stod(var[24]));
+    rwell->Set_Strip_Pitch(stod(var[25]));
     rwell->Set_Drift_Gap(drift_gap_mm);
     // Init
     rwell->Initialization_rwell();
@@ -272,29 +329,28 @@ void Run_i(string folder_i, int angle_i){
     rwell->Set_GainFactor(stod(var[2]));
     rwell->Set_SpaceDiffusionFactor(stod(var[3]));
     rwell->Set_TimeDiffusionFactor(stod(var[4]));
-    rwell->Set_TauResist(stod(var[5]));
-    rwell->Set_Sigma0Resist(stod(var[6]));
-    rwell->Set_MeanDetectorGain(stod(var[7]));
-    rwell->Set_TORA_tau(stod(var[19]));
-    rwell->Set_Noise_fC(stod(var[8]));
-    rwell->Set_Threshold_fC(stod(var[9]));
-    rwell->Set_IonTailLength(stod(var[10]));
-    rwell->Set_FastSlowRatio(stod(var[11]));
-    rwell->Set_APV_ped(stod(var[12]));
-    rwell->Set_APV_thr(stod(var[13]));
-    rwell->Set_TIGER_thr_E(stod(var[14]));
-    rwell->Set_TIGER_thr_T(stod(var[15]));
-    rwell->Set_TORA_thr_rise(stod(var[16]));
-    rwell->Set_TORA_thr_trail(stod(var[17]));
-    rwell->Set_gain_TORA(stod(var[18]));
-    rwell->Set_FFT_fmin(stod(var[20]));
-    rwell->Set_FFT_fmax(stod(var[21]));
+    rwell->Set_MeanDetectorGain(stod(var[9]));
+    rwell->Set_TORA_tau(stod(var[21]));
+    rwell->Set_Noise_fC(stod(var[10]));
+    rwell->Set_Threshold_fC(stod(var[11]));
+    rwell->Set_IonTailLength(stod(var[12]));
+    rwell->Set_FastSlowRatio(stod(var[13]));
+    rwell->Set_APV_ped(stod(var[14]));
+    rwell->Set_APV_thr(stod(var[15]));
+    rwell->Set_TIGER_thr_E(stod(var[16]));
+    rwell->Set_TIGER_thr_T(stod(var[17]));
+    rwell->Set_TORA_thr_rise(stod(var[18]));
+    rwell->Set_TORA_thr_trail(stod(var[19]));
+    rwell->Set_gain_TORA(stod(var[20]));
+    rwell->Set_FFT_fmin(stod(var[22]));
+    rwell->Set_FFT_fmax(stod(var[23]));
     rwell->Update_param_TORA();
     // Run
     const auto run_start = chrono::steady_clock::now();
     rwell->Run();
     const auto run_end = chrono::steady_clock::now();
     TString root_outfile = rwell->GetOutfileName();
+    NoiseReport noise_rep = rwell->Get_NoiseReport();
     rwell->Terminate(); 
     delete rwell;
 
@@ -308,7 +364,7 @@ void Run_i(string folder_i, int angle_i){
     string info_path = base_dir + "/" + folder_i + "/info_sim_angle" + to_string(angle_i) + ".txt";
     Write_InfoSim(info_path, var, angle_i, aangle, root_outfile,
                   start_datetime, FormatDateTime(wall_end),
-                  sim_run_sec, total_elapsed_sec);
+                  sim_run_sec, total_elapsed_sec, noise_rep);
   }
   return;
 }
@@ -324,11 +380,13 @@ static void PrintUsage(const char* prog) {
        << "  --no-fft <0|1>      Disable/enable FFT filter\n"
        << "  --plot-hits <0|1>   Save PDF/PNG waveforms for hits above threshold\n"
        << "  --plot-apv-qt <0|1> Save APV average Q(t) histograms (apv_Qi_0..7) in ROOT output\n"
-       << "  --tora-shaper <1|3>      TORA shaper order (1 or 3)\n"
-       << "  --riegler-d1 <mm>        Insulator thickness [mm] (default 0.050 mm)\n"
-       << "  --riegler-eps <val>      Insulator relative permittivity (default 3.5)\n"
-       << "  --riegler-hq <mm>        Effective avalanche height above DLC [mm] (default 0.085 mm)\n"
-       << "  --riegler-rsq <MOhm/sq>  DLC surface resistivity [MOhm/sq] (default 75.0; <=0 derives from Res_RC/Res_Sigma0)\n"
+       << "  --tora-shaper <1|3>      TORA shaper order (1 or 3, default 3)\n"
+       << "  --gaussian-noise <0|1>   Enable calibrated Gaussian white noise on APV/TIGER (default 0; always ON for TORA)\n"
+       << "  --recalib-noise <0|1>    Force noise recalibration ignoring src/Electronics/noise_calib.txt cache\n"
+       << "  --resistive-sq <MOhm/sq> Override Resistive_sq_MOhm [MOhm/sq] from run_list.txt (default 75.0)\n"
+       << "  --resistive-d1 <mm>      Override Resistive_d1_mm [mm] from run_list.txt (default 0.050)\n"
+       << "  --resistive-eps <val>    Override Resistive_eps_r1 from run_list.txt (default 3.5)\n"
+       << "  --resistive-hq <mm>      Override Resistive_hq_mm [mm] from run_list.txt (default 0.085)\n"
        << "  --substrip-bins <N>      Sub-strip bins for resistive induction (1..32, default 8)\n"
        << "  --ion-tail-mode <0|1>    Ion tail shape: 1 = exponential (default), 0 = boxcar\n"
        << "  --it-length <ns>         Override IT_Length [ns] from run_list.txt\n"
@@ -376,10 +434,12 @@ int main(int argc, char* argv[]){
       else if(arg == "--plot-hits"){ if(!need_val(arg)) return 1; Print_Plot_Above_Thr = (stoi(argv[++i]) != 0); }
       else if(arg == "--plot-apv-qt"){ if(!need_val(arg)) return 1; Plot_Histo_Qt_APV = (stoi(argv[++i]) != 0); }
       else if(arg == "--tora-shaper"){ if(!need_val(arg)) return 1; TORA_shaper_order = stoi(argv[++i]); }
-      else if(arg == "--riegler-d1"){ if(!need_val(arg)) return 1; Riegler_d1_mm = stod(argv[++i]); }
-      else if(arg == "--riegler-eps"){ if(!need_val(arg)) return 1; Riegler_eps_r1 = stod(argv[++i]); }
-      else if(arg == "--riegler-hq"){ if(!need_val(arg)) return 1; Riegler_hq_mm = stod(argv[++i]); }
-      else if(arg == "--riegler-rsq"){ if(!need_val(arg)) return 1; Riegler_Rsq_MOhm = stod(argv[++i]); }
+      else if(arg == "--gaussian-noise"){ if(!need_val(arg)) return 1; Gaussian_Noise_APV_TIGER = (stoi(argv[++i]) != 0); }
+      else if(arg == "--recalib-noise"){ if(!need_val(arg)) return 1; Recalib_Noise = (stoi(argv[++i]) != 0); }
+      else if(arg == "--resistive-sq" || arg == "--riegler-rsq"){ if(!need_val(arg)) return 1; g_override_res_sq = stod(argv[++i]); }
+      else if(arg == "--resistive-d1" || arg == "--riegler-d1"){ if(!need_val(arg)) return 1; g_override_res_d1 = stod(argv[++i]); }
+      else if(arg == "--resistive-eps" || arg == "--riegler-eps"){ if(!need_val(arg)) return 1; g_override_res_eps = stod(argv[++i]); }
+      else if(arg == "--resistive-hq" || arg == "--riegler-hq"){ if(!need_val(arg)) return 1; g_override_res_hq = stod(argv[++i]); }
       else if(arg == "--substrip-bins"){ if(!need_val(arg)) return 1; Resistive_SubStrip_Bins = stoi(argv[++i]); }
       else if(arg == "--ion-tail-mode"){ if(!need_val(arg)) return 1; Ion_Tail_Mode = stoi(argv[++i]); }
       else if(arg == "--it-length"){ if(!need_val(arg)) return 1; g_override_it_length = stod(argv[++i]); }
