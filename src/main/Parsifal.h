@@ -193,6 +193,12 @@ namespace PARSIFAL2{
       cout<<"************************************************"<<endl;
       strip_pitch=io;
     }
+    void Set_Drift_Gap(double io){
+      cout<<"************************************************"<<endl;
+      cout<<"Drift gap set to : "<<io<<" mm"<<endl;
+      cout<<"************************************************"<<endl;
+      drift_gap=io;
+    }
   private:
     //Input variables
     int nShots = 10;
@@ -217,6 +223,7 @@ namespace PARSIFAL2{
     int   run_number;
     int   electronics_type;
     float strip_pitch;
+    double drift_gap = 6.0; // mm
     //Output variables
     TString name_outfile="data/ciao.root";
     int event;

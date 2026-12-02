@@ -26,6 +26,7 @@ namespace PARSIFAL2{
     IT_Lenght          = 170; // ns
     IT_amplitude       = 0.00588; // fC/ns = 1/IT_Length
     IT_ratio_fast_slow = 0.85; // 85% of the signal comes from ions and 15% from electrons
+    Set_IonTailLength(IT_Lenght);
 
     FFT_fmin = 0;
     FFT_fmax = 1e9;
@@ -54,6 +55,24 @@ namespace PARSIFAL2{
       delete r_cap;
     }
   };
+
+  void Readout::Set_IonTailLength(double io){
+    IT_Lenght = io;
+    IT_amplitude = (io > 0.0) ? (1.0 / IT_Lenght) : 0.0;
+    it_exp_weights.clear();
+    if(io > 0.0){
+      const int k_max = std::min(n_ns, std::max(1, static_cast<int>(6.0 * io + 1.0)));
+      it_exp_weights.resize(k_max);
+      double sum = 0.0;
+      for(int k = 0; k < k_max; k++){
+        it_exp_weights[k] = std::exp(-static_cast<double>(k) / io);
+        sum += it_exp_weights[k];
+      }
+      if(sum > 0.0){
+        for(double& w : it_exp_weights) w /= sum;
+      }
+    }
+  }
 
   void Readout::Set_Noise_fC(double io){
     sigma_noise_fC=io;
@@ -224,24 +243,44 @@ namespace PARSIFAL2{
     if(channel.empty()) return;
     float electron_weight = 1;
     if(!NO_Ion_Tail) electron_weight = 1-IT_ratio_fast_slow;
+    const int n_sub = Get_Effective_SubStrip_Bins();
+    auto compute_sub_bin = [n_sub](double dx, double pitch_val) -> int {
+      if(n_sub <= 1 || pitch_val <= 0.0) return 0;
+      const int idx = static_cast<int>(std::floor((dx / pitch_val + 0.5) * n_sub));
+      return std::clamp(idx, 0, n_sub - 1);
+    };
 
     if(Get_Setup()==0 || Get_Setup()==1){
       if(type==Xview){
+        const double pitch1 = geometry->Get_Pitch1();
         for(size_t ich=0;ich<channel.size();ich++){
           if(type==channel.at(ich)->Get_Type()){
-            if(abs(position-channel.at(ich)->Get_Position().Get_X())<0.5*geometry->Get_Pitch1()){
+            const double dx = position - channel.at(ich)->Get_Position().Get_X();
+            if(std::abs(dx) < 0.5 * pitch1){
+              const int sub = compute_sub_bin(dx, pitch1);
               // Ion tail induction
               if(!NO_Ion_Tail){
-                const float ion_amp = weight*IT_amplitude*IT_ratio_fast_slow;
-                for(int itime_ion=time;itime_ion<time+IT_Lenght;itime_ion++){
-                  if(itime_ion<n_ns){
-                    channel.at(ich)->Fill_Time(itime_ion,ion_amp);
+                if(Get_Effective_Ion_Tail_Mode() == 1 && !it_exp_weights.empty()){
+                  const double ion_tot = weight * IT_ratio_fast_slow;
+                  const int t0_int = static_cast<int>(time);
+                  const int k_lim = std::min(static_cast<int>(it_exp_weights.size()), n_ns - t0_int);
+                  for(int k = 0; k < k_lim; k++){
+                    if(t0_int + k >= 0){
+                      channel.at(ich)->Fill_Time_Sub(sub, n_sub, t0_int + k, ion_tot * it_exp_weights[k]);
+                    }
+                  }
+                } else {
+                  const float ion_amp = weight*IT_amplitude*IT_ratio_fast_slow;
+                  for(int itime_ion=time;itime_ion<time+IT_Lenght;itime_ion++){
+                    if(itime_ion<n_ns){
+                      channel.at(ich)->Fill_Time_Sub(sub, n_sub, itime_ion, ion_amp);
+                    }
                   }
                 }
               }
               // Electron induction
               float ele_amp = weight*electron_weight;
-              channel.at(ich)->Fill_Time(time,ele_amp);
+              channel.at(ich)->Fill_Time_Sub(sub, n_sub, time, ele_amp);
               channel.at(ich)->Add_electrons(weight);
               return;
             }
@@ -250,20 +289,34 @@ namespace PARSIFAL2{
         cout<<"Electron X outside the readout -> x: "<<position<<" type: "<<type<<endl;
       }
       else if(type==Yview){
+        const double pitch2 = geometry->Get_Pitch2();
         for(size_t ich=0;ich<channel.size();ich++){
           if(type==channel.at(ich)->Get_Type()){
-            if(abs(position-channel.at(ich)->Get_Position().Get_Y())<0.5*geometry->Get_Pitch2()){
+            const double dy = position - channel.at(ich)->Get_Position().Get_Y();
+            if(std::abs(dy) < 0.5 * pitch2){
+              const int sub = compute_sub_bin(dy, pitch2);
               // Ion tail induction (consistent with Xview)
               if(!NO_Ion_Tail){
-                const float ion_amp = weight*IT_amplitude*IT_ratio_fast_slow;
-                for(int itime_ion=time;itime_ion<time+IT_Lenght;itime_ion++){
-                  if(itime_ion<n_ns){
-                    channel.at(ich)->Fill_Time(itime_ion,ion_amp);
+                if(Get_Effective_Ion_Tail_Mode() == 1 && !it_exp_weights.empty()){
+                  const double ion_tot = weight * IT_ratio_fast_slow;
+                  const int t0_int = static_cast<int>(time);
+                  const int k_lim = std::min(static_cast<int>(it_exp_weights.size()), n_ns - t0_int);
+                  for(int k = 0; k < k_lim; k++){
+                    if(t0_int + k >= 0){
+                      channel.at(ich)->Fill_Time_Sub(sub, n_sub, t0_int + k, ion_tot * it_exp_weights[k]);
+                    }
+                  }
+                } else {
+                  const float ion_amp = weight*IT_amplitude*IT_ratio_fast_slow;
+                  for(int itime_ion=time;itime_ion<time+IT_Lenght;itime_ion++){
+                    if(itime_ion<n_ns){
+                      channel.at(ich)->Fill_Time_Sub(sub, n_sub, itime_ion, ion_amp);
+                    }
                   }
                 }
               }
               float ele_amp = weight*electron_weight;
-              channel.at(ich)->Fill_Time(time,ele_amp);
+              channel.at(ich)->Fill_Time_Sub(sub, n_sub, time, ele_amp);
               channel.at(ich)->Add_electrons(weight);
               return;
             }
@@ -276,8 +329,10 @@ namespace PARSIFAL2{
       for(size_t ich=0;ich<channel.size();ich++){
         if(type==channel.at(ich)->Get_Type()){
           double Phi_Pitch = abs(channel.at(1)->Get_Position().Get_Phi()-channel.at(0)->Get_Position().Get_Phi());
-          if(abs(position-channel.at(ich)->Get_Position().Get_Phi())<0.5*Phi_Pitch){
-            channel.at(ich)->Fill_Time(time,weight);
+          const double dphi = position - channel.at(ich)->Get_Position().Get_Phi();
+          if(std::abs(dphi) < 0.5 * Phi_Pitch){
+            const int sub = compute_sub_bin(dphi, Phi_Pitch);
+            channel.at(ich)->Fill_Time_Sub(sub, n_sub, time, weight);
             channel.at(ich)->Add_electrons(weight);
             return;
           }
@@ -839,22 +894,6 @@ namespace PARSIFAL2{
         } else {
           channel.at(ich)->Set_Time(-1);
           channel.at(ich)->Set_dTime(-1);
-        }
-
-        // Save the APV Qt hit distribution
-        if(is_above){
-          int hit_q_min = 0;
-          int hit_q_step = 10;
-          int hit_q_max = 80;
-          for(int iq=0; iq<hit_q_max/hit_q_step; iq++){
-            int hit_q_step_i = hit_q_min+iq*hit_q_step;
-            int hit_q_step_ip = hit_q_min+(iq+1)*hit_q_step;
-            if(channel.at(ich)->Get_Charge()>hit_q_step_i && channel.at(ich)->Get_Charge()<hit_q_step_ip && !_histo_hit_Qt_APV.empty()){
-              for(int ii=0;ii<nbins_apv;ii++){
-                _histo_hit_Qt_APV.at(iq)->AddBinContent(ii+1,channel.at(ich)->Get_Histo_apv()->GetBinContent(ii+1));
-              }
-            }
-          }
         }
       }
       if(Get_Electronics()==1){ // TIGER

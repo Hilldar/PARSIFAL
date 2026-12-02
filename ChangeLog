@@ -1,6 +1,13 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-02] - RF / AI
+- Implemented exact quasi-static multilayer Riegler (2016) resistive charge-induction model with bitmask-gated sub-strip integration (`M = 8` bins/strip, pre-tabulated `M x N_bins` kernel in `src/Resistive/Resistive.h/.C` and `src/Readout/Readout.h/.C`) and promoted it as the unified physical standard (`d1 = 0.050 mm`, `eps_r1 = 3.5`, `h_q = 0.085 mm`, `R_sq = 75 MOhm/sq`, `SpaceDiffFctr = 1.0`, automatic `SubStrip = 8`, exponential `Ion_Tail_Mode = 1`, `Drift_Time_Slope = 100 ns/cm` via `Get_Effective_*` helpers in `src/Common/Common.h`).
+- Consolidated resistive models from 9 (`0..8`) to the 4 validated models (`0=STD`, `1=Lorentz`, `2=Two-Scale Dixit`, `3=Riegler 2016 Multilayer Exact`), removing discarded exploratory models (`Djunes`, `Morello`, `Exp`, `2D-PRF`, `Dixit Voigt`).
+- Extended `run_list.txt` to 26 columns (`Drift_Gap`, col 25) and cleaned/renumbered validated 1,000-event scans to clean decade blocks (`98` runs total): base `0-2`, `10-24` (TIGER STD), `30-39` (APV STD), `50-59` (first TORA STD block), `60-69` (APV Lorentz, model 1), `70-79` (APV Dixit-2S, model 2), `80-94` (TIGER Dixit-2S, model 2), `100-109` (APV Riegler-Exact standard, model 3), and `110-124` (TIGER Riegler-Exact standard, model 3).
+- Added CLI flags in `src/main/main_sim.C`: `--riegler-d1`, `--riegler-eps`, `--riegler-hq`, `--riegler-rsq`, `--substrip-bins`, `--ion-tail-mode`, `--drift-slope`, `--space-diff`, `--apv-sat`, `--plot-apv-qt`, and extended `info_sim_angle<deg>.txt` logging.
+- Verified 0 errors, 0 `-Wall` warnings, and bit-for-bit deterministic regression PASS (`tests/regression_test.sh`).
+
 [2026-11-27] - RF / AI
 - Added modular resistive charge-dispersion models in src/Resistive/Resistive.h selectable per run via Res_Model (0=STD T2K+Shepherd, 1=Djunes, 2=Morello, 3=Exp/Laplace, 4=Lorentz/Cauchy, 5=2D-PRF, 6=Dixit Prompt+Delayed Voigt, 7=Two-Scale Dixit Prompt+bi-RC), with --resistive-model <0..7> CLI override in src/main/main_sim.C and source logging in info_sim_angle<deg>.txt.
 - Extended run_list.txt from 24 to 25 columns by adding Res_Model (col 24), upgraded main_sim.C to line-based getline/istringstream parsing (backward-compatible with 24-column files defaulting to 0), preserved all 755 historical runs with Res_Model=0, and added validated 1,000-event/run HV scans for APV (2490-2499 Two-Scale Dixit, 2500-2509 Lorentz) and TIGER (2730-2744 Two-Scale Dixit, thrE=thrT=6.0 fC) using unified Res_RC=80.0 ns and SpaceDiffFctr=2.0.

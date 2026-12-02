@@ -1,6 +1,7 @@
 #ifndef ElectronicChannel_h
 #define ElectronicChannel_h
 #include <algorithm>
+#include <cstdint>
 #include <vector>
 #include "TH1D.h"
 #include "TCanvas.h"
@@ -167,6 +168,9 @@ namespace PARSIFAL2{
     double    Get_t_falling_T   ()          {return t_falling_T;};
     int       Get_N_electrons   ()          {return n_electrons;};
     Waveform* Get_Histo_raw     ()          {return &h_time_raw;};
+    uint32_t  Get_SubActiveMask () const    {return sub_active_mask;};
+    int       Get_N_SubBins     () const    {return static_cast<int>(h_time_raw_sub.size());};
+    const Waveform* Get_Histo_raw_sub(int sub) const {return &h_time_raw_sub[sub];};
     Waveform* Get_Histo_tot     ()          {return &h_time_tot;};
     Waveform* Get_Histo_res     ()          {return &h_time_res;};
     Waveform* Get_Histo_cap     ()          {return &h_time_cap;};
@@ -217,6 +221,12 @@ namespace PARSIFAL2{
     void      Reset             ()          {Reset_Time(); Set_Charge(0); Set_Time(0); Set_dTime(0);};
     void      Reset_Time        () {
       h_time_raw.Reset();
+      if(sub_active_mask != 0u){
+        for(size_t m = 0; m < h_time_raw_sub.size(); ++m){
+          if(sub_active_mask & (1u << m)) h_time_raw_sub[m].Reset();
+        }
+        sub_active_mask = 0u;
+      }
       h_time_tot.Reset();
       h_time_res.Reset();
       h_time_cap.Reset();
@@ -231,6 +241,17 @@ namespace PARSIFAL2{
       h_time_apv.Reset();
     };
     void      Fill_Time         (double io, float weight) {h_time_raw.Fill(io, 1.6e-4 * weight);};
+    void      Fill_Time_Sub     (int sub, int n_sub, double io, float weight) {
+      const double q_fC = 1.6e-4 * weight;
+      h_time_raw.Fill(io, q_fC);
+      if(n_sub > 1 && sub >= 0 && sub < n_sub){
+        if(static_cast<int>(h_time_raw_sub.size()) != n_sub){
+          h_time_raw_sub.assign(static_cast<size_t>(n_sub), Waveform(n_ns, 0, n_ns));
+        }
+        h_time_raw_sub[static_cast<size_t>(sub)].Fill(io, q_fC);
+        sub_active_mask |= (1u << sub);
+      }
+    };
 
     void      Print_Time(int ievent){
       if(Get_Electronics()==0) Print_Time_APV(ievent);
@@ -387,6 +408,8 @@ namespace PARSIFAL2{
 
     // Waveforms (value members backed by std::vector<double>)
     Waveform  h_time_raw;
+    std::vector<Waveform> h_time_raw_sub;
+    uint32_t  sub_active_mask = 0u;
     Waveform  h_time_tot;
     Waveform  h_time_res;
     Waveform  h_time_cap;

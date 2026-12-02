@@ -74,7 +74,7 @@ namespace PARSIFAL2{
       SpatialDiffusionInduc = 0;  // OK // sigma induction
       // >>> temporal shift
       TemporalShiftDrift[0] = 120;  // shift drift
-      TemporalShiftDrift[1] = 75;   // shift drift
+      TemporalShiftDrift[1] = Get_Effective_Drift_Time_Slope();   // shift drift [ns/cm]
       TemporalShiftTrans = 0;       // shift transfer
       TemporalShiftInduc = 0;       // shift induction
       TemporalDiffusionDrift[0] = 2.57168;  // sigma drift (summed in quadrature)

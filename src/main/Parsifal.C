@@ -5,7 +5,6 @@ using namespace PARSIFAL2;
 bool print_plot_all = 0;
 bool print_plot_middle = 0; // also print waveform on file
 bool print_plot_charge_above = 0;
-bool plot_histo_Qt_APV = 0;
 
 PARSIFAL::PARSIFAL() {
 }
@@ -60,7 +59,7 @@ void PARSIFAL::Initialization_rwell(){
   cout<<"Ciao"<<endl;
   file = new TFile(name_outfile,"RECREATE");
   tree = new TTree("tree","tree");
-  geo = Planar1D(strip_pitch, 6);
+  geo = Planar1D(strip_pitch, drift_gap);
   D4 = new Position(0,0,0,0);
   party = new Particle(2, D4, party_angle_xz[0], -0.0, geo);
   ionio = new Ionization(party,geo);
@@ -122,6 +121,25 @@ void PARSIFAL::Run(){
     //Reconstruction
     hit       = recon->Digitize(channels);
     cluster1d = recon->Clusterize(hit);
+    // Accumulate average APV Q(t) profiles from hits belonging to the leading (high_Q) signal cluster
+    if(Plot_Histo_Qt_APV && electronics_type == 0 && !histo_hit_Qt_APV.empty()){
+      for(size_t icl = 0; icl < cluster1d.size(); icl++){
+        if(!cluster1d[icl]->Get_High_Q()) continue;
+        for(int ih = 0; ih < cluster1d[icl]->Get_Size(); ih++){
+          int hid = cluster1d[icl]->Get_HitID(ih);
+          int cid = hit[hid]->Get_ChannelID();
+          double q_hit = channels[cid]->Get_Charge();
+          int iq = static_cast<int>(q_hit / 10.0);
+          if(q_hit > 0.0 && iq >= 0 && iq < static_cast<int>(histo_hit_Qt_APV.size())){
+            Waveform* h_apv = channels[cid]->Get_Histo_apv();
+            int nbins_apv = h_apv->GetNbinsX();
+            for(int ii = 0; ii < nbins_apv; ii++){
+              histo_hit_Qt_APV[iq]->AddBinContent(ii + 1, h_apv->GetBinContent(ii + 1));
+            }
+          }
+        }
+      }
+    }
     //  <<  Terminate  >>                                                                                                                                                                                  
     if(hit.empty()) nhit = 0;
     else            nhit = hit.size();
@@ -447,7 +465,7 @@ void PARSIFAL::Initialize_oFile(){
     tree->Branch("tot_electron_gained"    , &tot_ele_gained        ,"tot_electron_gained/I"); // total electron collected on the readout
   }
 
-  if(plot_histo_Qt_APV){
+  if(Plot_Histo_Qt_APV){
     int hit_q_min = 0;
     int hit_q_step = 10;
     int hit_q_max = 80;

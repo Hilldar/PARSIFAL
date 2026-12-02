@@ -9,6 +9,13 @@
 int nshot = 1;
 static int g_override_nevents = -1;
 static bool g_cli_set_resistive_model = false;
+static double g_override_drift_gap = -1.0;
+static double g_override_res_rc = -1.0;
+static double g_override_res_sigma0 = -1.0;
+static double g_override_it_length = -1.0;
+static double g_override_it_ratio = -1.0;
+static double g_override_gain_fctr = -1.0;
+static double g_override_space_diff = -1.0;
 
 using namespace PARSIFAL2;
 
@@ -39,13 +46,9 @@ static string FormatHMS(double seconds) {
 static string GetResistiveModelName(int code) {
   switch (code) {
     case 0:  return "STD (T2K+shepherd, Gaussian Erf)";
-    case 1:  return "Djunes (DRD1 2024-01-31)";
-    case 2:  return "Morello (linear sigma, Gaussian Erf)";
-    case 3:  return "Exponential / Laplace";
-    case 4:  return "Lorentzian / Cauchy";
-    case 5:  return "2D-PRF (1/r^3 dipole)";
-    case 6:  return "Dixit Prompt+Delayed (Voigt)";
-    case 7:  return "Two-Scale Dixit (Prompt + bi-RC)";
+    case 1:  return "Lorentzian / Cauchy";
+    case 2:  return "Two-Scale Dixit (Prompt + bi-RC)";
+    case 3:  return "Riegler (2016) Multilayer Exact";
     default: return "Unknown (fallback STD)";
   }
 }
@@ -62,7 +65,7 @@ static string GetElectronicsName(int code) {
 
 // Write human-readable simulation metadata, run configuration, and timing to data/<run>/info_sim_angle<angle>.txt
 static void Write_InfoSim(const string& info_path,
-                          const string var[25],
+                          const string var[26],
                           int angle_deg,
                           double angle_rad,
                           const TString& root_outfile,
@@ -105,19 +108,30 @@ static void Write_InfoSim(const string& info_path,
        << "Electronics (ASIC)         : " << GetElectronicsName(elec_code)
        << " (code " << elec_code << ")\n"
        << "Strip Pitch                : " << var[23] << " mm\n"
+       << "Drift Gap                  : " << var[25] << " mm"
+       << (g_override_drift_gap > 0.0 ? " (CLI override)\n" : " (from run_list.txt)\n")
        << "Mean Detector Gain         : " << var[7] << "\n"
        << "Gain Tuning Factor         : " << var[2] << "\n"
        << "Spatial Diffusion Factor   : " << var[3] << "\n"
        << "Temporal Diffusion Factor  : " << var[4] << "\n"
        << "Ion Tail Length            : " << var[10] << " ns\n"
-       << "Ion Tail Slow/Total Ratio  : " << var[11] << "\n\n"
+       << "Ion Tail Slow/Total Ratio  : " << var[11] << "\n"
+       << "Ion Tail Mode              : " << (Get_Effective_Ion_Tail_Mode() == 1 ? "exponential (1)" : "boxcar (0)") << "\n"
+       << "Drift Time Slope (uRWELL)  : " << Get_Effective_Drift_Time_Slope() << " ns/cm\n\n"
 
        << "[Resistive Layer]\n"
        << "Resistive Model            : " << GetResistiveModelName(Resistive_Model)
        << " (code " << Resistive_Model
        << (g_cli_set_resistive_model ? ", CLI override)\n" : ", from run_list.txt)\n")
        << "Resistive RC (tau)         : " << var[5] << " ns\n"
-       << "Resistive Sigma0           : " << var[6] << " mm\n\n"
+       << "Resistive Sigma0           : " << var[6] << " mm\n";
+  if (Resistive_Model == 3) {
+    info << "Riegler Insulator (d1)     : " << Riegler_d1_mm << " mm (eps_r1 = " << Riegler_eps_r1 << ")\n"
+         << "Riegler Avalanche h_q      : " << Riegler_hq_mm << " mm\n"
+         << "Riegler DLC R_sq           : " << Riegler_Rsq_MOhm << " MOhm/sq\n";
+  }
+  info << "Resistive Sub-Strip Bins   : " << Get_Effective_SubStrip_Bins() << "\n";
+  info << "\n"
 
        << "[Noise & Frequency Filter]\n"
        << "Noise                      : " << var[8] << " fC\n"
@@ -172,7 +186,7 @@ void Run_i(string folder_i, int angle_i){
   double aangle = angle_i*TMath::DegToRad();
   ifstream infile;
   infile.open("run_list.txt", ios::in);
-  const int var_size = 25;
+  const int var_size = 26;
   string var[var_size];
   // 0  -> runID
   // 1  -> nEvent
@@ -198,7 +212,8 @@ void Run_i(string folder_i, int angle_i){
   // 21 -> FFT max freq. cut [Hz]
   // 22 -> Electronics (0=APV, 1=TIGER, 2=TORA)
   // 23 -> Strip Pitch [mm]
-  // 24 -> Resistive Model (0=STD, 1=Djunes, 2=Morello, 3=Exp, 4=Lorentz, 5=2D-PRF, 6=Dixit Voigt, 7=Two-Scale Dixit)
+  // 24 -> Resistive Model (0=STD, 1=Lorentz, 2=Two-Scale Dixit, 3=Riegler 2016 Exact)
+  // 25 -> Drift Gap [mm]
   var[0]="?";
   string line;
   while(getline(infile, line)){
@@ -209,8 +224,9 @@ void Run_i(string folder_i, int angle_i){
       var[0]="?";
       continue;
     }
-    // Backward-compatible optional 25th column (Res_Model); defaults to 0 (STD) if omitted
+    // Backward-compatible optional columns: Res_Model (col 24, default 0) and Drift_Gap (col 25, default 6.0 mm)
     if(!(iss >> var[24])) var[24] = "0";
+    if(!(iss >> var[25])) var[25] = "6.0";
     if(var[0]==folder_i) {
       nshot = stoi(var[1]);
       break;
@@ -227,6 +243,25 @@ void Run_i(string folder_i, int angle_i){
   }
   if(!g_cli_set_resistive_model) {
     Resistive_Model = stoi(var[24]);
+  }
+  if(g_override_drift_gap > 0.0) {
+    ostringstream oss;
+    oss << g_override_drift_gap;
+    var[25] = oss.str();
+  }
+  auto apply_override = [](double ov, string& dst) {
+    if(ov >= 0.0) { ostringstream oss; oss << ov; dst = oss.str(); }
+  };
+  apply_override(g_override_res_rc,     var[5]);
+  apply_override(g_override_res_sigma0, var[6]);
+  apply_override(g_override_it_length,  var[10]);
+  apply_override(g_override_it_ratio,   var[11]);
+  apply_override(g_override_gain_fctr,  var[2]);
+  apply_override(g_override_space_diff, var[3]);
+  const double drift_gap_mm = stod(var[25]);
+  if(drift_gap_mm <= 0.0) {
+    cerr << "ERROR: Drift_Gap must be > 0 mm (got " << var[25] << ")" << endl;
+    return;
   }
   if(g_override_nevents > 0) {
     var[1] = to_string(g_override_nevents);
@@ -258,6 +293,7 @@ void Run_i(string folder_i, int angle_i){
     rwell->Set_nShots(stoi(var[1])); 
     rwell->Set_Electronics(stod(var[22]));
     rwell->Set_Strip_Pitch(stod(var[23]));
+    rwell->Set_Drift_Gap(drift_gap_mm);
     // Init
     rwell->Initialization_rwell();
     // Post Init
@@ -315,8 +351,27 @@ static void PrintUsage(const char* prog) {
        << "  --no-sat <0|1>      Disable/enable saturation\n"
        << "  --no-fft <0|1>      Disable/enable FFT filter\n"
        << "  --plot-hits <0|1>   Save PDF/PNG waveforms for hits above threshold\n"
+       << "  --plot-apv-qt <0|1> Save APV average Q(t) histograms (apv_Qi_0..7) in ROOT output\n"
        << "  --tora-shaper <1|3>      TORA shaper order (1 or 3)\n"
-       << "  --resistive-model <0..7> Override Res_Model from run_list.txt (0=STD, 1=Djunes, 2=Morello, 3=Exp, 4=Lorentz, 5=2D-PRF, 6=Dixit Voigt, 7=Two-Scale Dixit)\n";
+       << "  --resistive-model <0..3> Override Res_Model from run_list.txt (0=STD, 1=Lorentz, 2=Two-Scale Dixit, 3=Riegler 2016 Exact)\n"
+       << "  --res-alpha <0..1>       Model 2 fast-mode weight alpha (default 0.30)\n"
+       << "  --res-kappa <K>          Model 2 fast/slow diffusivity ratio kappa (default 20.0)\n"
+       << "  --res-prompt-d <mm>      Model 2 Riegler prompt Lorentzian width [mm] (0 = pure Erf)\n"
+       << "  --riegler-d1 <mm>        Model 3 insulator thickness [mm] (default 0.050 mm)\n"
+       << "  --riegler-eps <val>      Model 3 insulator relative permittivity (default 3.5)\n"
+       << "  --riegler-hq <mm>        Model 3 effective avalanche height above DLC [mm] (default 0.085 mm)\n"
+       << "  --riegler-rsq <MOhm/sq>  Model 3 DLC surface resistivity [MOhm/sq] (default 75.0; <=0 derives from Res_RC)\n"
+       << "  --substrip-bins <N>      Sub-strip bins for resistive induction (0 = auto: 8 for Model 3, 1 for Models 0-2)\n"
+       << "  --ion-tail-mode <0|1>    Ion tail shape: 0 = boxcar, 1 = exponential (auto: 1 for Model 3, 0 for Models 0-2)\n"
+       << "  --res-rc <ns>            Override Res_RC [ns] from run_list.txt\n"
+       << "  --res-sigma0 <mm>        Override Res_Sigma0 [mm] from run_list.txt\n"
+       << "  --it-length <ns>         Override IT_Length [ns] from run_list.txt\n"
+       << "  --it-ratio <0..1>        Override IT_ratio from run_list.txt\n"
+       << "  --gain-fctr <val>        Override GainFctr from run_list.txt\n"
+       << "  --space-diff <val>       Override SpaceDiffFctr from run_list.txt\n"
+       << "  --drift-slope <ns/cm>    Override uRWELL drift time slope (auto: 100 ns/cm for Model 3, 75 ns/cm for Models 0-2)\n"
+       << "  --drift-gap <mm>         Override Drift_Gap [mm] from run_list.txt (default 6.0 mm)\n"
+       << "  --apv-sat <ADC>          Override APV25 saturation ceiling [ADC] (default 1970)\n";
 }
 
 int main(int argc, char* argv[]){
@@ -353,8 +408,27 @@ int main(int argc, char* argv[]){
       else if(arg == "--no-sat") { if(!need_val(arg)) return 1; NO_Saturation = (stoi(argv[++i]) != 0); }
       else if(arg == "--no-fft") { if(!need_val(arg)) return 1; NO_FFT = (stoi(argv[++i]) != 0); }
       else if(arg == "--plot-hits"){ if(!need_val(arg)) return 1; Print_Plot_Above_Thr = (stoi(argv[++i]) != 0); }
+      else if(arg == "--plot-apv-qt"){ if(!need_val(arg)) return 1; Plot_Histo_Qt_APV = (stoi(argv[++i]) != 0); }
       else if(arg == "--tora-shaper"){ if(!need_val(arg)) return 1; TORA_shaper_order = stoi(argv[++i]); }
       else if(arg == "--resistive-model"){ if(!need_val(arg)) return 1; Resistive_Model = stoi(argv[++i]); g_cli_set_resistive_model = true; }
+      else if(arg == "--res-alpha"){ if(!need_val(arg)) return 1; Res_Alpha = stod(argv[++i]); }
+      else if(arg == "--res-kappa"){ if(!need_val(arg)) return 1; Res_Kappa = stod(argv[++i]); }
+      else if(arg == "--res-prompt-d"){ if(!need_val(arg)) return 1; Res_Prompt_D = stod(argv[++i]); }
+      else if(arg == "--riegler-d1"){ if(!need_val(arg)) return 1; Riegler_d1_mm = stod(argv[++i]); }
+      else if(arg == "--riegler-eps"){ if(!need_val(arg)) return 1; Riegler_eps_r1 = stod(argv[++i]); }
+      else if(arg == "--riegler-hq"){ if(!need_val(arg)) return 1; Riegler_hq_mm = stod(argv[++i]); }
+      else if(arg == "--riegler-rsq"){ if(!need_val(arg)) return 1; Riegler_Rsq_MOhm = stod(argv[++i]); }
+      else if(arg == "--substrip-bins"){ if(!need_val(arg)) return 1; Resistive_SubStrip_Bins = stoi(argv[++i]); }
+      else if(arg == "--ion-tail-mode"){ if(!need_val(arg)) return 1; Ion_Tail_Mode = stoi(argv[++i]); }
+      else if(arg == "--res-rc"){ if(!need_val(arg)) return 1; g_override_res_rc = stod(argv[++i]); }
+      else if(arg == "--res-sigma0"){ if(!need_val(arg)) return 1; g_override_res_sigma0 = stod(argv[++i]); }
+      else if(arg == "--it-length"){ if(!need_val(arg)) return 1; g_override_it_length = stod(argv[++i]); }
+      else if(arg == "--it-ratio"){ if(!need_val(arg)) return 1; g_override_it_ratio = stod(argv[++i]); }
+      else if(arg == "--gain-fctr"){ if(!need_val(arg)) return 1; g_override_gain_fctr = stod(argv[++i]); }
+      else if(arg == "--space-diff"){ if(!need_val(arg)) return 1; g_override_space_diff = stod(argv[++i]); }
+      else if(arg == "--drift-slope"){ if(!need_val(arg)) return 1; Drift_Time_Slope = stod(argv[++i]); }
+      else if(arg == "--drift-gap"){ if(!need_val(arg)) return 1; g_override_drift_gap = stod(argv[++i]); if(g_override_drift_gap <= 0.0){ cerr << "ERROR: --drift-gap must be > 0 mm" << endl; return 1; } }
+      else if(arg == "--apv-sat"){ if(!need_val(arg)) return 1; saturation_APV = stod(argv[++i]); if(saturation_APV <= 0.0){ cerr << "ERROR: --apv-sat must be > 0 ADC" << endl; return 1; } }
       else if(arg == "-h" || arg == "--help"){ PrintUsage(argv[0]); return 0; }
       else {
         cerr << "ERROR: unknown option '" << arg << "'" << endl;

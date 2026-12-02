@@ -30,7 +30,7 @@ namespace PARSIFAL2{
     void                       Clean             () {for(size_t i=0;i<channel.size();i++) channel.at(i)->ResetNelectrons();};
     void                       Set_Noise_fC      (double io);
     void                       Set_Threshold_fC  (double io){threshold_fC=io;};
-    void                       Set_IonTailLength (double io){IT_Lenght=io; IT_amplitude=1./IT_Lenght;};
+    void                       Set_IonTailLength (double io);
     void                       Set_FastSlowRatio (double io){IT_ratio_fast_slow=io;};
     void                       Set_APV_ped       (double io){mmdaq_ped=io;};
     void                       Set_APV_thr       (double io){mmdaq_thr_factor=io;};
@@ -82,6 +82,7 @@ namespace PARSIFAL2{
     float     IT_Lenght ; //ns
     float     IT_amplitude; //fC/ns
     float     IT_ratio_fast_slow; // signal fraction due to ions and (1-ratio) due to electrons
+    vector<double> it_exp_weights; // precomputed normalized exponential ion-tail weights (Ion_Tail_Mode == 1)
     //FFT filter
     double    FFT_fmin; //high-pass filter HZ
     double    FFT_fmax; //low-pass filter  Hz
