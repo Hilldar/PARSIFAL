@@ -31,30 +31,24 @@ namespace PARSIFAL2{
   inline bool   NO_uTPC_Correction      = true;
   inline bool   NO_Ion_Tail             = false;
   inline int    TORA_shaper_order       = 1;     // 1 = 1st-order shaper, 3 = 3rd-order shaper
-  inline int    Resistive_Model         = 0;     // 0=STD, 1=Lorentz, 2=Two-Scale Dixit, 3=Riegler (2016) Exact
-  inline double Res_Alpha               = 0.30;  // Model 2 (Two-Scale Dixit) fast-mode weight in [0, 1]
-  inline double Res_Kappa               = 20.0;  // Model 2 (Two-Scale Dixit) fast/slow diffusivity ratio (> 0)
-  inline double Res_Prompt_D            = 0.0;   // Model 2 optional Riegler prompt Lorentzian width [mm] (0 = pure Erf)
-  inline double Riegler_d1_mm           = 0.050; // Model 3 insulator thickness [mm] between readout strips and DLC
-  inline double Riegler_eps_r1          = 3.5;   // Model 3 insulator relative permittivity (Kapton/prepreg)
-  inline double Riegler_hq_mm           = 0.085; // Model 3 effective avalanche height above DLC [mm]
-  inline double Riegler_Rsq_MOhm        = 75.0;  // Model 3 DLC surface resistivity [MOhm/sq] (<=0 derives from Res_RC)
-  inline int    Resistive_SubStrip_Bins = 0;     // Sub-strip bins for resistive induction (0 = auto: 8 for Model 3, 1 for Models 0-2; 1..32)
+  inline double Riegler_d1_mm           = 0.050; // Insulator thickness [mm] between readout strips and DLC
+  inline double Riegler_eps_r1          = 3.5;   // Insulator relative permittivity (Kapton/prepreg)
+  inline double Riegler_hq_mm           = 0.085; // Effective avalanche height above DLC [mm]
+  inline double Riegler_Rsq_MOhm        = 75.0;  // DLC surface resistivity [MOhm/sq] (<=0 derives from Res_RC/Res_Sigma0)
+  inline int    Resistive_SubStrip_Bins = 8;     // Sub-strip bins for exact Riegler resistive induction (1..32, default 8)
   inline int    Get_Effective_SubStrip_Bins() {
-    int n = (Resistive_SubStrip_Bins > 0) ? Resistive_SubStrip_Bins : ((Resistive_Model == 3) ? 8 : 1);
+    int n = Resistive_SubStrip_Bins;
     if(n < 1) n = 1;
     if(n > 32) n = 32;
     return n;
   }
-  inline int    Ion_Tail_Mode           = -1;    // -1 = auto (1=exponential for Model 3, 0=boxcar for Models 0-2), 0 = boxcar, 1 = exponential
+  inline int    Ion_Tail_Mode           = 1;     // Ion tail shape: 1 = exponential (standard), 0 = boxcar
   inline int    Get_Effective_Ion_Tail_Mode() {
-    if(Ion_Tail_Mode >= 0) return (Ion_Tail_Mode != 0) ? 1 : 0;
-    return (Resistive_Model == 3) ? 1 : 0;
+    return (Ion_Tail_Mode != 0) ? 1 : 0;
   }
-  inline double Drift_Time_Slope        = -1.0;  // Optional override for uRWELL TemporalShiftDrift[1] [ns/cm] (<0 = auto: 100 for Model 3, 75 for Models 0-2)
+  inline double Drift_Time_Slope        = 100.0; // uRWELL TemporalShiftDrift[1] [ns/cm] (default 100.0)
   inline double Get_Effective_Drift_Time_Slope() {
-    if(Drift_Time_Slope > 0.0) return Drift_Time_Slope;
-    return (Resistive_Model == 3) ? 100.0 : 75.0;
+    return (Drift_Time_Slope > 0.0) ? Drift_Time_Slope : 100.0;
   }
   inline bool   Print_Plot_Above_Thr    = false; // Save waveform PDF/PNG for hits above threshold
   inline bool   Plot_Histo_Qt_APV       = false; // Save APV average waveforms apv_Qi_0..7 in output ROOT file

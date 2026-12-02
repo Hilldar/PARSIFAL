@@ -1,6 +1,8 @@
 # PARSIFAL
 
-**PARSIFAL** is a C++/ROOT parameterized Monte Carlo simulator for Micro-Pattern Gaseous Detectors (MPGDs), covering ionization, electron drift and diffusion, gas amplification, resistive charge dispersion, front-end ASIC response (**APV**, **TIGER**, **TORA**), and 1D cluster reconstruction (Charge Centroid and µTPC).
+**PARSIFAL** is a C++/ROOT parameterized Monte Carlo simulator for Micro-Pattern Gaseous Detectors (MPGDs), covering ionization, electron drift and diffusion, gas amplification, exact multilayer resistive charge induction, front-end ASIC response (**APV**, **TIGER**, **TORA**), and 1D cluster reconstruction (Charge Centroid and µTPC).
+
+> **Full User & Developer Documentation:** See [PARSIFAL_GUIDE.md](PARSIFAL_GUIDE.md) for the complete tutorial, `run_list.txt` and CLI reference, end-to-end physics pipeline, file-by-file and function-by-function code map, and OpenMP/ROOT engineering invariants.
 
 ## Authors
 <ul>
@@ -23,7 +25,7 @@ For the licensing terms see `$PARSIFAL/LICENSE` (GNU GPLv3).
   1. Primary & secondary ionization (`Ionization`, Garfield++-parametrized gas mixtures: `Ar:iC4H10 90:10` and `Ar:CO2:CF4 45:15:40`).
   2. Electron drift and spatial/temporal diffusion (`ElectronDrift`).
   3. Gas multiplication (`DetectorGain`, Polya/histogram sampling).
-  4. Fast (electron) + slow (ion tail) signal induction and modular resistive charge dispersion (`Resistive`: `0` = T2K+Shepherd default, `7` = Two-Scale Dixit recommended, plus `1..6`).
+  4. Fast (electron) + slow exponential ion-tail signal induction and exact multilayer resistive charge dispersion (`Resistive`: **W. Riegler, JINST 11 (2016) P11002** with bitmask-gated `M = 8` sub-strip integration).
   5. White noise with pre-$t_0$ buffer, optional FFT bandpass filtering, shaper convolution, saturation, and digitization (`Readout`).
   6. Hit finding and 1D clustering with Charge Centroid (CC) and µTPC reconstruction (`Reconstruction`).
 - **Parallelism:** OpenMP multi-threading (`-O2 -fopenmp`).
@@ -35,7 +37,7 @@ For the licensing terms see `$PARSIFAL/LICENSE` (GNU GPLv3).
 | `triplegem` | Legacy triple-GEM simulation code |
 | `main` | µ-RWELL simulation with ion tail, T2K resistive dispersion, white noise, and OpenMP |
 | `Tora` | TORA ASIC integration, FFT filtering, independent rise/trail thresholds, APV/TIGER tuning |
-| `Parsifal-AI` | Physics/OpenMP/ROOT bugfixes, `Waveform` & kernel optimizations, modular resistive models (`0..7`), 25-column `run_list.txt` (`Res_Model`), `FitBoundedGaussian` analysis fix, runtime CLI flags, `-MMD -MP` build, `info_sim_angle<deg>.txt`, parametric `HVscan.C`, deterministic regression tests |
+| `Parsifal-AI` | Exact Riegler (2016) multilayer resistive model (`M = 8` sub-strip), physics/OpenMP/ROOT bugfixes, `Waveform` & kernel optimizations, clean 25-column `run_list.txt` (`Drift_Gap`), `FitBoundedGaussian` analysis fix, runtime CLI flags, `-MMD -MP` build, `info_sim_angle<deg>.txt`, parametric `HVscan.C`, deterministic regression tests, and `PARSIFAL_GUIDE.md` |
 
 ---
 
@@ -101,20 +103,20 @@ Each numeric row in `run_list.txt` specifies a **25-column** run configuration:
 | 2 | `GainFctr` | Gain tuning factor | 15 | `TIGER_T_fC_thr` | TIGER T-branch threshold [fC] |
 | 3 | `SpaceDiffFctr` | Spatial diffusion factor | 16 | `TORA_thr_rise` | TORA rising threshold [fC] |
 | 4 | `TimeDiffFctr` | Temporal diffusion factor | 17 | `TORA_thr_trail` | TORA trailing threshold [fC] |
-| 5 | `Res_RC` | Resistive RC $\tau$ [ns] | 18 | `TORA_gain` | TORA gain [mV/fC] |
-| 6 | `Res_Sigma0` | Resistive $\sigma_0$ [mm] | 19 | `TORA_tau` | TORA shaping time $\tau$ [ns] |
+| 5 | `Res_RC` | Legacy resistive RC $\tau$ [ns] (fallback if `--riegler-rsq <= 0`) | 18 | `TORA_gain` | TORA gain [mV/fC] |
+| 6 | `Res_Sigma0` | Legacy resistive $\sigma_0$ [mm] (fallback if `--riegler-rsq <= 0`) | 19 | `TORA_tau` | TORA shaping time $\tau$ [ns] |
 | 7 | `DetGain` | Mean detector gain | 20 | `FFT_fmin` | FFT high-pass cutoff [Hz] |
 | 8 | `Noise_fC` | Input noise [fC] | 21 | `FFT_fmax` | FFT low-pass cutoff [Hz] |
 | 9 | `Thr_fC` | General threshold [fC] | 22 | `Electronics` | `0`=APV, `1`=TIGER, `2`=TORA |
 | 10 | `IT_Length` | Ion tail length [ns] | 23 | `Strip_Pitch` | Strip pitch [mm] |
-| 11 | `IT_ratio` | Slow (ion) signal fraction | 24 | `Res_Model` | Resistive model (`0`=STD, `1`=Djunes, `2`=Morello, `3`=Exp, `4`=Lorentz, `5`=2D-PRF, `6`=Dixit-Voigt, `7`=Two-Scale Dixit) |
+| 11 | `IT_ratio` | Slow (ion) signal fraction | 24 | `Drift_Gap` | Gas drift gap thickness [mm] (`6.0` default) |
 | 12 | `APV_ped` | APV pedestal std | | | |
 
 ### Runtime CLI Flags & Simulation Switches
 
 - **Runtime CLI options** (`./bin/Simulate <runID> <angle> [options]`):
-  `--seed <U>`, `--nevents <N>`, `--bfield <0|1>`, `--no-noise <0|1>`, `--no-sat <0|1>`, `--no-fft <0|1>`, `--plot-hits <0|1>`, `--tora-shaper <1|3>`, `--resistive-model <0..7>` (overrides `Res_Model` from `run_list.txt`).
-- **Default switches (`src/Common/Common.h`):** stage bypass flags `NO_PrimaryIonization`, `NO_SecondaryIonization`, `NO_Gain`, `NO_Drift`, `NO_Resistive`, `NO_Readout`, `NO_Saturation`, `NO_Noise`, `NO_FFT`, `NO_Capacitive`, `NO_Hit`, `NO_Cluster`, `NO_uTPC_Correction`, `NO_Ion_Tail` (`false` = active, `true` = bypassed), plus `fast_simulation`, `Bfield`, `SEED`, `TORA_shaper_order`, `Resistive_Model` (default `0`, overridden per run by `run_list.txt` col 24), `Print_Plot_Above_Thr` (`false` by default), `n_ns`, `n_ns_buffer`.
+  `--seed <U>`, `--nevents <N>`, `--bfield <0|1>`, `--no-noise <0|1>`, `--no-sat <0|1>`, `--no-fft <0|1>`, `--plot-hits <0|1>`, `--plot-apv-qt <0|1>`, `--tora-shaper <1|3>`, `--riegler-d1 <mm>`, `--riegler-eps <val>`, `--riegler-hq <mm>`, `--riegler-rsq <MOhm/sq>`, `--substrip-bins <N>`, `--ion-tail-mode <0|1>`, `--it-length <ns>`, `--it-ratio <0..1>`, `--gain-fctr <val>`, `--space-diff <val>`, `--drift-slope <ns/cm>`, `--drift-gap <mm>`, `--apv-sat <ADC>`.
+- **Default switches (`src/Common/Common.h`):** stage bypass flags `NO_PrimaryIonization`, `NO_SecondaryIonization`, `NO_Gain`, `NO_Drift`, `NO_Resistive`, `NO_Readout`, `NO_Saturation`, `NO_Noise`, `NO_FFT`, `NO_Capacitive`, `NO_Hit`, `NO_Cluster`, `NO_uTPC_Correction`, `NO_Ion_Tail` (`false` = active, `true` = bypassed), plus Riegler defaults (`Riegler_d1_mm = 0.050`, `Riegler_eps_r1 = 3.5`, `Riegler_hq_mm = 0.085`, `Riegler_Rsq_MOhm = 75.0`, `Resistive_SubStrip_Bins = 8`, `Ion_Tail_Mode = 1`, `Drift_Time_Slope = 100.0`), `fast_simulation`, `Bfield`, `SEED`, `TORA_shaper_order`, `Print_Plot_Above_Thr` (`false` by default), `n_ns`, `n_ns_buffer`.
 
 ## Output Files (`data/<runID>/`)
 

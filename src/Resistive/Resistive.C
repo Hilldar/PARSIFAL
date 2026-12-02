@@ -157,10 +157,9 @@ namespace PARSIFAL2{
       }
     }
     else{
-      // Precompute resistive charge-sharing kernel K(signed_step, sub_bin, dt) once per run (cached across events)
+      // Precompute exact Riegler (2016) multilayer charge-sharing kernel K(signed_step, sub_bin, dt) once per run
       const int max_dt = n_ns;
       const int n_sub = Get_Effective_SubStrip_Bins();
-      const int n_steps = 2 * n_strip_resistive + 1;
       double pitch_x = 0.0, pitch_y = 0.0;
       for(int ich = 0; ich < n_ch; ich++){
         int t = readout->Get_Channel(ich)->Get_Type();
@@ -168,26 +167,8 @@ namespace PARSIFAL2{
         if(t == Yview && pitch_y == 0.0) pitch_y = readout->Get_Channel(ich)->Get_Pitch();
       }
       if(!kernel_cache_valid || pitch_x != cached_pitch_x || pitch_y != cached_pitch_y || n_sub != cached_n_sub){
-        auto build_kernel = [&](double pitch) {
-          if(Resistive_Model == 3) return BuildRieglerKernelTable(pitch, n_strip_resistive, max_dt, n_sub);
-          std::vector<double> tbl(static_cast<size_t>(n_steps) * n_sub * max_dt, 0.0);
-          if(pitch <= 0.0) return tbl;
-          for(int s_idx = 0; s_idx < n_steps; s_idx++){
-            const int signed_step = s_idx - n_strip_resistive;
-            for(int m = 0; m < n_sub; m++){
-              const double dx_m = (n_sub > 1)
-                                  ? (((static_cast<double>(m) + 0.5) / static_cast<double>(n_sub) - 0.5) * pitch)
-                                  : 0.0;
-              double* row = &tbl[static_cast<size_t>(s_idx * n_sub + m) * max_dt];
-              for(int dt = 0; dt < max_dt; dt++){
-                row[dt] = Q_t(pitch, signed_step, 0.0, static_cast<double>(dt), 1.0, dx_m);
-              }
-            }
-          }
-          return tbl;
-        };
-        cached_kernel_x = build_kernel(pitch_x);
-        cached_kernel_y = build_kernel(pitch_y);
+        cached_kernel_x = BuildRieglerKernelTable(pitch_x, n_strip_resistive, max_dt, n_sub);
+        cached_kernel_y = BuildRieglerKernelTable(pitch_y, n_strip_resistive, max_dt, n_sub);
         cached_pitch_x = pitch_x;
         cached_pitch_y = pitch_y;
         cached_n_sub = n_sub;
@@ -244,13 +225,16 @@ namespace PARSIFAL2{
                 }
               }
             }
-          } else {
+          } else if(pitch > 0.0) {
+            // Fallback for non-uniform pitch within the same view: evaluate exact Riegler kernel on the fly
+            const std::vector<double> local_tbl = BuildRieglerKernelTable(pitch, n_strip_resistive, max_dt, 1);
             const double* __restrict__ raw_arr = h_raw_i->GetArray();
+            const double* __restrict__ k_row = &local_tbl[static_cast<size_t>(s_idx) * max_dt];
             for(int it = 1; it <= n_ns; it++) {
               const double raw_charge = raw_arr[it];
               if(raw_charge == 0.0) continue;
               for(int jt = it; jt <= n_ns; jt++) {
-                res_arr[jt] += Q_t(pitch, signed_step, it, jt, raw_charge);
+                res_arr[jt] += raw_charge * k_row[jt - it];
               }
             }
           }

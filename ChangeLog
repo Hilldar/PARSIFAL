@@ -1,6 +1,12 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-02] - RF / AI (Riegler-Exact Standard & Documentation)
+- Simplified resistive charge dispersion to exclusively use the exact quasi-static multilayer Riegler (2016) model (`BuildRieglerKernelTable` + `M = 8` bitmask-gated sub-strip integration), removing legacy phenomenological models (`0=STD`, `1=Lorentz`, `2=Two-Scale Dixit`) and obsolete CLI overrides (`--resistive-model`, `--res-alpha`, `--res-kappa`, `--res-prompt-d`, `--res-rc`, `--res-sigma0`).
+- Streamlined `src/Common/Common.h` defaults (`Riegler_d1_mm = 0.050`, `Riegler_eps_r1 = 3.5`, `Riegler_hq_mm = 0.085`, `Riegler_Rsq_MOhm = 75.0`, `Resistive_SubStrip_Bins = 8`, `Ion_Tail_Mode = 1`, `Drift_Time_Slope = 100.0 ns/cm`) and updated `run_list.txt` to a clean 25-column schema (`0..23` + `24 = Drift_Gap`) containing 38 canonical Riegler-Exact runs (`0-2` debug, `10-24` TIGER, `30-39` APV, `50-59` TORA).
+- Refreshed `tests/baseline.json` on the Riegler-Exact standard and verified 0 errors, 0 `-Wall` warnings, and bit-for-bit deterministic regression PASS across 1 and 2 OpenMP threads.
+- Added comprehensive user and developer documentation in `PARSIFAL_GUIDE.md` (quick start, `run_list.txt` and CLI reference, end-to-end physics/readout pipeline, full file-by-file and function-by-function map of `src/`, and OpenMP/ROOT invariants) and synchronized `README.md` and `README`.
+
 [2026-12-02] - RF / AI
 - Implemented exact quasi-static multilayer Riegler (2016) resistive charge-induction model with bitmask-gated sub-strip integration (`M = 8` bins/strip, pre-tabulated `M x N_bins` kernel in `src/Resistive/Resistive.h/.C` and `src/Readout/Readout.h/.C`) and promoted it as the unified physical standard (`d1 = 0.050 mm`, `eps_r1 = 3.5`, `h_q = 0.085 mm`, `R_sq = 75 MOhm/sq`, `SpaceDiffFctr = 1.0`, automatic `SubStrip = 8`, exponential `Ion_Tail_Mode = 1`, `Drift_Time_Slope = 100 ns/cm` via `Get_Effective_*` helpers in `src/Common/Common.h`).
 - Consolidated resistive models from 9 (`0..8`) to the 4 validated models (`0=STD`, `1=Lorentz`, `2=Two-Scale Dixit`, `3=Riegler 2016 Multilayer Exact`), removing discarded exploratory models (`Djunes`, `Morello`, `Exp`, `2D-PRF`, `Dixit Voigt`).
