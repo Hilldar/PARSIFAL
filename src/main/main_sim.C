@@ -156,12 +156,46 @@ static void Write_InfoSim(const string& info_path,
          << " (diff " << showpos << setprecision(2) << insitu_diff_pct << "%" << noshowpos
          << ", N_empty_ch = " << noise_rep.insitu_n_empty_ch << ")\n"
          << setprecision(3)
-         << "In-Situ Fake Rate > Thr    : " << noise_rep.Get_InSitu_FakeRate_Pct() << "% ("
+         << "In-Situ Waveform > Thr     : " << noise_rep.Get_InSitu_FakeRate_Pct() << "% ("
          << noise_rep.insitu_n_empty_above_thr << " / " << noise_rep.insitu_n_empty_ch << ")\n";
     if (elec_code == 1 && noise_rep.insitu_aux_n_samples > 1) {
       info << setprecision(3)
-           << "In-Situ T-Branch ENC       : " << noise_rep.Get_InSitu_Aux_Std_fC() << " fC (fake > ThrT = "
+           << "In-Situ T-Branch ENC       : " << noise_rep.Get_InSitu_Aux_Std_fC() << " fC (wf > ThrT = "
            << noise_rep.Get_InSitu_Aux_FakeRate_Pct() << "%)\n";
+    }
+    const double rate_strip_hz = noise_rep.Get_NoiseRate_PerStrip_Hz();
+    const double rate_strip_err_hz = noise_rep.Get_NoiseRate_PerStrip_Err_Hz();
+    const double rate_strip_ul90_hz = noise_rep.Get_NoiseRate_PerStrip_UL90_Hz();
+    const double rate_all_hz = noise_rep.Get_NoiseRate_AllStrips_Norm_Hz();
+    const double rate_det_hz = noise_rep.Get_NoiseRate_Detector_Hz();
+    const double t_empty_ms = noise_rep.Get_Empty_StripTime_s() * 1e3;
+    const double t_all_ms = noise_rep.Get_Total_StripTime_s() * 1e3;
+    info << "Noise-Only Fired Strips    : " << noise_rep.noise_fired_strips
+         << " / " << noise_rep.insitu_n_empty_ch << " empty strip-win ("
+         << setprecision(4) << noise_rep.Get_NoiseFired_Frac_Empty_Pct() << "%), "
+         << setprecision(4) << noise_rep.Get_NoiseFired_PerEvt() << " strips/evt ("
+         << noise_rep.noise_fired_events << " / " << noise_rep.n_events << " evts)\n"
+         << "Acq Window & Exposure      : " << noise_rep.n_strips_per_evt << " strips x "
+         << noise_rep.n_events << " evts (" << noise_rep.n_total_ch << " strip-win), T_win = "
+         << setprecision(1) << noise_rep.acq_window_ns << " ns (T_empty = "
+         << setprecision(3) << t_empty_ms << " ms, T_all = " << t_all_ms << " ms)\n";
+    if (noise_rep.noise_fired_strips > 0) {
+      info << "Noise Rate / Strip         : " << setprecision(2) << rate_strip_hz
+           << " +/- " << rate_strip_err_hz << " Hz/strip ("
+           << setprecision(4) << (rate_strip_hz * 1e-3) << " kHz/strip) [unbiased on empty strips]\n"
+           << "Noise Rate / Strip (All)   : " << setprecision(2) << rate_all_hz
+           << " Hz/strip (" << setprecision(4) << (rate_all_hz * 1e-3)
+           << " kHz/strip) [over N_strips * N_evt * T_win]\n"
+           << "Total Detector Noise Rate  : " << setprecision(2) << rate_det_hz
+           << " Hz (" << setprecision(4) << (rate_det_hz * 1e-3)
+           << " kHz) [scaled to " << noise_rep.n_strips_per_evt << " simulated strips]\n";
+    } else {
+      info << "Noise Rate / Strip         : 0.00 Hz/strip (< " << setprecision(2) << rate_strip_ul90_hz
+           << " Hz/strip at 90% C.L.) [unbiased on empty strips]\n"
+           << "Noise Rate / Strip (All)   : 0.00 Hz/strip [over N_strips * N_evt * T_win]\n"
+           << "Total Detector Noise Rate  : 0.00 Hz (< " << setprecision(2)
+           << (rate_strip_ul90_hz * static_cast<double>(noise_rep.n_strips_per_evt))
+           << " Hz at 90% C.L.) [scaled to " << noise_rep.n_strips_per_evt << " simulated strips]\n";
     }
     info << "\n";
   }

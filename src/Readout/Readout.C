@@ -585,6 +585,9 @@ namespace PARSIFAL2{
       Accumulate_InSitu_Noise(empty_ch);
     }
     Extract_Charge_Time();
+    if(monitor_ready){
+      Accumulate_Noise_Hits(empty_ch);
+    }
     //if(Get_Electronics()==0) Simulate_APV();
     //if(Get_Electronics()==1) Simulate_TIGER();
     //if(Get_Electronics()==2) Simulate_TORA();
@@ -1108,12 +1111,40 @@ namespace PARSIFAL2{
     }
   }
 
+  void Readout::Accumulate_Noise_Hits(const std::vector<uint8_t>& empty_ch){
+    const size_t n_ch = channel.size();
+    if(n_ch == 0) return;
+    const int elec = Get_Electronics();
+    noise_report.n_events++;
+    noise_report.n_strips_per_evt = n_ch;
+    noise_report.n_total_ch += n_ch;
+    noise_report.acq_window_ns = (elec == 0) ? (timebin_APV * timestep_APV) : static_cast<double>(n_ns);
+
+    if(empty_ch.size() != n_ch) return;
+    uint64_t evt_noise_hits = 0;
+    for(size_t ich = 0; ich < n_ch; ich++){
+      // A strip fired purely from noise had zero pre-noise signal and passed the full ASIC trigger logic
+      const bool is_noise_hit = (empty_ch[ich] != 0) && channel[ich]->Get_AboveThr();
+      channel[ich]->Set_NoiseOnlyHit(is_noise_hit);
+      if(is_noise_hit) evt_noise_hits++;
+    }
+    noise_report.noise_fired_strips += evt_noise_hits;
+    if(evt_noise_hits > 0) noise_report.noise_fired_events++;
+  }
+
   void Readout::Print_Noise_Summary() const {
     if(NO_Noise || noise_report.insitu_n_empty_ch == 0) return;
     const std::string asic_name = AsicCodeToName(Get_Electronics());
     const double meas_std = noise_report.Get_InSitu_Std_fC();
     const double target   = noise_report.target_total_fC;
     const double rel_pct  = (target > 0.0) ? 100.0 * (meas_std - target) / target : 0.0;
+    const double rate_strip_hz = noise_report.Get_NoiseRate_PerStrip_Hz();
+    const double rate_strip_err_hz = noise_report.Get_NoiseRate_PerStrip_Err_Hz();
+    const double rate_strip_ul90_hz = noise_report.Get_NoiseRate_PerStrip_UL90_Hz();
+    const double rate_all_hz = noise_report.Get_NoiseRate_AllStrips_Norm_Hz();
+    const double rate_det_hz = noise_report.Get_NoiseRate_Detector_Hz();
+    const double t_empty_ms = noise_report.Get_Empty_StripTime_s() * 1e3;
+    const double t_all_ms   = noise_report.Get_Total_StripTime_s() * 1e3;
     std::ios::fmtflags old_flags = cout.flags();
     std::streamsize old_prec = cout.precision();
     cout << "---- " << asic_name << " Noise Verification ----\n"
@@ -1135,10 +1166,37 @@ namespace PARSIFAL2{
          << (Get_Electronics() == 1 ? " [E-branch]" : "")
          << " (diff=" << showpos << setprecision(2) << rel_pct << "%" << noshowpos
          << ", N_empty_ch=" << noise_report.insitu_n_empty_ch
-         << ", fake>thr=" << setprecision(3) << noise_report.Get_InSitu_FakeRate_Pct() << "%)\n";
+         << ", wf>thr=" << setprecision(3) << noise_report.Get_InSitu_FakeRate_Pct() << "%)\n";
     if(Get_Electronics() == 1 && noise_report.insitu_aux_n_samples > 1){
       cout << "In-situ T-branch ENC   : " << setprecision(3) << noise_report.Get_InSitu_Aux_Std_fC()
-           << " fC (fake>thrT=" << noise_report.Get_InSitu_Aux_FakeRate_Pct() << "%)\n";
+           << " fC (wf>thrT=" << noise_report.Get_InSitu_Aux_FakeRate_Pct() << "%)\n";
+    }
+    cout << "Noise-only fired strips: " << noise_report.noise_fired_strips
+         << " / " << noise_report.insitu_n_empty_ch << " empty strip-win ("
+         << setprecision(4) << noise_report.Get_NoiseFired_Frac_Empty_Pct() << "%), "
+         << setprecision(4) << noise_report.Get_NoiseFired_PerEvt() << " strips/evt ("
+         << noise_report.noise_fired_events << "/" << noise_report.n_events << " evts)\n"
+         << "Acq window & exposure  : " << noise_report.n_strips_per_evt << " strips x "
+         << noise_report.n_events << " evts (" << noise_report.n_total_ch << " strip-win), T_win="
+         << setprecision(1) << noise_report.acq_window_ns << " ns (T_empty="
+         << setprecision(3) << t_empty_ms << " ms, T_all=" << t_all_ms << " ms)\n";
+    if(noise_report.noise_fired_strips > 0){
+      cout << "Noise rate / strip     : " << setprecision(2) << rate_strip_hz
+           << " +/- " << rate_strip_err_hz << " Hz/strip ("
+           << setprecision(4) << (rate_strip_hz * 1e-3) << " kHz/strip) [unbiased on empty strips]\n"
+           << "Noise rate / strip(all): " << setprecision(2) << rate_all_hz
+           << " Hz/strip (" << setprecision(4) << (rate_all_hz * 1e-3)
+           << " kHz/strip) [over N_strips * N_evt * T_win]\n"
+           << "Total noise rate       : " << setprecision(2) << rate_det_hz
+           << " Hz (" << setprecision(4) << (rate_det_hz * 1e-3)
+           << " kHz) [scaled to " << noise_report.n_strips_per_evt << " simulated strips]\n";
+    } else {
+      cout << "Noise rate / strip     : 0.00 Hz/strip (< " << setprecision(2) << rate_strip_ul90_hz
+           << " Hz/strip at 90% C.L.) [unbiased on empty strips]\n"
+           << "Noise rate / strip(all): 0.00 Hz/strip [over N_strips * N_evt * T_win]\n"
+           << "Total noise rate       : 0.00 Hz (< " << setprecision(2)
+           << (rate_strip_ul90_hz * static_cast<double>(noise_report.n_strips_per_evt))
+           << " Hz at 90% C.L.) [scaled to " << noise_report.n_strips_per_evt << " simulated strips]\n";
     }
     cout << "---------------------------------\n";
     cout.flags(old_flags);

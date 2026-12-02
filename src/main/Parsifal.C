@@ -317,6 +317,8 @@ void PARSIFAL::Clean(){
   channel_above_thr.clear();
   channel_above_thr_E.clear();
   channel_above_thr_T.clear();
+  channel_noise_only_hit.clear();
+  n_noise_hits = 0;
   channel_t_rising_raw.clear();
   channel_t_rising_E.clear();
   channel_t_rising_T.clear();
@@ -418,9 +420,11 @@ void PARSIFAL::Initialize_oFile(){
     tree->Branch("channel_charge"       , "vector<double>" ,&channel_charge);
     tree->Branch("channel_time"         , "vector<double>" ,&channel_time);
     //tree->Branch("channel_dtime"      , "vector<double>" ,&channel_dtime);
-    tree->Branch("channel_above_thr"    , "vector<bool>"   ,&channel_above_thr);
-    tree->Branch("channel_above_thr_E"  , "vector<bool>"   ,&channel_above_thr_E);
-    tree->Branch("channel_above_thr_T"  , "vector<bool>"   ,&channel_above_thr_T);
+    tree->Branch("channel_above_thr"       , "vector<bool>"   ,&channel_above_thr);
+    tree->Branch("channel_above_thr_E"     , "vector<bool>"   ,&channel_above_thr_E);
+    tree->Branch("channel_above_thr_T"     , "vector<bool>"   ,&channel_above_thr_T);
+    tree->Branch("channel_noise_only_hit"  , "vector<bool>"   ,&channel_noise_only_hit);
+    tree->Branch("n_noise_hits"            , &n_noise_hits    ,"n_noise_hits/I");
     tree->Branch("channel_t_rising_raw" , "vector<double>" ,&channel_t_rising_raw);
     tree->Branch("channel_t_rising_E"   , "vector<double>" ,&channel_t_rising_E);
     tree->Branch("channel_t_rising_T"   , "vector<double>" ,&channel_t_rising_T);
@@ -583,6 +587,8 @@ void PARSIFAL::Write_oFile(){
       channel_above_thr.push_back(false);
       channel_above_thr_E.push_back(false);
       channel_above_thr_T.push_back(false);
+      channel_noise_only_hit.push_back(false);
+      n_noise_hits = 0;
       channel_t_rising_raw.push_back(-999);
       channel_t_rising_E.push_back(-999);
       channel_t_rising_T.push_back(-999);
@@ -597,6 +603,7 @@ void PARSIFAL::Write_oFile(){
       channel_n_electrons.push_back(0);
     }
     else{
+      n_noise_hits = 0;
       for(size_t i=0;i<channels.size();i++){
         channel_ID.push_back(channels.at(i)->Get_ChannelID());
         channel_type.push_back(channels.at(i)->Get_Type());
@@ -605,6 +612,9 @@ void PARSIFAL::Write_oFile(){
         channel_above_thr.push_back(channels.at(i)->Get_AboveThr());
         channel_above_thr_E.push_back(channels.at(i)->Get_AboveThr_E());
         channel_above_thr_T.push_back(channels.at(i)->Get_AboveThr_T());
+        const bool is_noise_hit = channels.at(i)->Get_NoiseOnlyHit();
+        channel_noise_only_hit.push_back(is_noise_hit);
+        if(is_noise_hit) n_noise_hits++;
         channel_t_rising_raw.push_back(channels.at(i)->Get_t_rising_raw());
         channel_t_rising_E.push_back(channels.at(i)->Get_t_rising_E());
         channel_t_rising_T.push_back(channels.at(i)->Get_t_rising_T());

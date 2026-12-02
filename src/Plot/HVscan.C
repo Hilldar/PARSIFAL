@@ -162,15 +162,17 @@ static void Add_scan_runs(const vector<int>& runs,
     v_r.push_back(CCres);
     v_er.push_back(0.05 * CCres);
 
-    if (q_exp[idx] > 0) {
-      double dq = (Qread - q_exp[idx]) / q_exp[idx];
-      sum_q_rel2 += dq * dq;
-      n_q_rel++;
+    if (q_exp && s_exp && e_exp && r_exp) {
+      if (q_exp[idx] > 0) {
+        double dq = (Qread - q_exp[idx]) / q_exp[idx];
+        sum_q_rel2 += dq * dq;
+        n_q_rel++;
+      }
+      sum_s2 += (Size - s_exp[idx]) * (Size - s_exp[idx]);
+      sum_e2 += (Eff - e_exp[idx]) * (Eff - e_exp[idx]);
+      sum_r2 += (CCres - r_exp[idx]) * (CCres - r_exp[idx]);
+      n_pts++;
     }
-    sum_s2 += (Size - s_exp[idx]) * (Size - s_exp[idx]);
-    sum_e2 += (Eff - e_exp[idx]) * (Eff - e_exp[idx]);
-    sum_r2 += (CCres - r_exp[idx]) * (CCres - r_exp[idx]);
-    n_pts++;
   }
 
   int n = static_cast<int>(v_q.size());
@@ -179,7 +181,7 @@ static void Add_scan_runs(const vector<int>& runs,
     return;
   }
 
-  if (n_pts > 0) {
+  if (q_exp && n_pts > 0) {
     cout << "  -> RMSE vs Exp (" << n_pts << " pts): "
          << "Q_rel=" << fixed << setprecision(2) << (n_q_rel ? 100.0 * sqrt(sum_q_rel2 / n_q_rel) : 0.0) << "%  "
          << "S_RMSE=" << setprecision(3) << sqrt(sum_s2 / n_pts) << "  "
@@ -230,8 +232,9 @@ static void DrawPage(TCanvas* c1, TMultiGraph* mg, const char* title,
 }
 
 // Run from repository root or from src/Plot/:
-//   Default scan (APV 30-39 or TIGER 10-24):
+//   Default scan (APV 30-39, TIGER 10-24, or TORA 50-59):
 //     root -l -b -q 'src/Plot/HVscan.C("APV")'
+//     root -l -b -q 'src/Plot/HVscan.C("TORA")'
 //   Single custom scan:
 //     root -l -b -q 'src/Plot/HVscan.C("APV", "2750-2759:Riegler8 (1k)", "Riegler8_1k")'
 //   Overlay multiple scans (semicolon-separated "runs[:label[:rootColor]]"):
@@ -241,9 +244,13 @@ void HVscan(TString mode = "APV",
             TString tag = "",
             TString data_dir = "",
             TString out_dir = "",
-            int n_evt_err = 0) {
+            int n_evt_err = 0,
+            bool plot_exp = true) {
   mode.ToUpper();
-  cout << "HV scan plot macro - mode: " << mode << endl;
+  // Disable experimental data overlay automatically when no exp dataset exists (TORA)
+  if (mode == "TORA") plot_exp = false;
+  cout << "HV scan plot macro - mode: " << mode
+       << " (plot_exp=" << (plot_exp ? "true" : "false") << ")" << endl;
 
   // Auto-resolve data/ and pdf/ whether invoked from repo root or from src/Plot/
   if (data_dir.IsNull()) {
@@ -272,10 +279,13 @@ void HVscan(TString mode = "APV",
       scans = "30-39:Simulated data - APV (30-39)";
     } else if (mode == "TIGER") {
       scans = "10-24:Simulated data - TIGER (10-24)";
+    } else if (mode == "TORA") {
+      scans = "50-59:Simulated data - TORA (50-59)";
     }
   }
   vector<string> scan_specs = SplitStr(scans.Data(), ';');
-  double leg_y1 = max(0.55, 0.88 - 0.055 * (1 + static_cast<int>(scan_specs.size())));
+  int n_leg_entries = static_cast<int>(scan_specs.size()) + (plot_exp ? 1 : 0);
+  double leg_y1 = max(0.55, 0.88 - 0.055 * max(1, n_leg_entries));
   leg = new TLegend(0.50, leg_y1, 0.88, 0.88);
   leg->SetFillColorAlpha(kWhite, 0.85);
 
@@ -285,57 +295,66 @@ void HVscan(TString mode = "APV",
   TString plot_title;
 
   if (mode == "APV") {
-    double eg_apv[kSizeAPV];
-    for (int i = 0; i < kSizeAPV; i++) eg_apv[i] = 0.1 * g_exp_apv[i];
+    if (plot_exp) {
+      double eg_apv[kSizeAPV];
+      for (int i = 0; i < kSizeAPV; i++) eg_apv[i] = 0.1 * g_exp_apv[i];
 
-    TGraphErrors* g_QS_exp = MakeStyledGraph(kSizeAPV, q_exp_apv, s_exp_apv, eq_exp_apv, es_exp_apv, kBlack, 20);
-    mg_QS->Add(g_QS_exp);
-    mg_QE->Add(MakeStyledGraph(kSizeAPV, q_exp_apv, e_exp_apv, eq_exp_apv, ee_exp_apv, kBlack, 20));
-    mg_QR->Add(MakeStyledGraph(kSizeAPV, q_exp_apv, r_exp_apv, eq_exp_apv, er_exp_apv, kBlack, 20));
-    mg_gainQ->Add(MakeStyledGraph(kSizeAPV, g_exp_apv, q_exp_apv, eg_apv, eq_exp_apv, kBlack, 20));
-    mg_gainS->Add(MakeStyledGraph(kSizeAPV, g_exp_apv, s_exp_apv, eg_apv, es_exp_apv, kBlack, 20));
-    mg_gainE->Add(MakeStyledGraph(kSizeAPV, g_exp_apv, e_exp_apv, eg_apv, ee_exp_apv, kBlack, 20));
-    mg_gainR->Add(MakeStyledGraph(kSizeAPV, g_exp_apv, r_exp_apv, eg_apv, er_exp_apv, kBlack, 20));
-    mg_hvQ->Add(MakeStyledGraph(kSizeAPV, hv_exp_apv, q_exp_apv, ehv_exp_apv, eq_exp_apv, kBlack, 20));
-    mg_hvS->Add(MakeStyledGraph(kSizeAPV, hv_exp_apv, s_exp_apv, ehv_exp_apv, es_exp_apv, kBlack, 20));
-    mg_hvE->Add(MakeStyledGraph(kSizeAPV, hv_exp_apv, e_exp_apv, ehv_exp_apv, ee_exp_apv, kBlack, 20));
-    mg_hvR->Add(MakeStyledGraph(kSizeAPV, hv_exp_apv, r_exp_apv, ehv_exp_apv, er_exp_apv, kBlack, 20));
-    leg->AddEntry(g_QS_exp, "Experimental data - APV", "lp");
-
-    g_ref = g_exp_apv; hv_ref = hv_exp_apv;
-    q_exp = q_exp_apv; s_exp = s_exp_apv; e_exp = e_exp_apv; r_exp = r_exp_apv;
-    n_ref = kSizeAPV;
-    plot_title = "HV scan SIM + EXP (APV)";
-  } else if (mode == "TIGER") {
-    double eq_tiger[kSizeTIGER], es_tiger[kSizeTIGER], ee_tiger[kSizeTIGER], er_tiger[kSizeTIGER], eg_tiger[kSizeTIGER];
-    for (int i = 0; i < kSizeTIGER; i++) {
-      eq_tiger[i] = 0.1 * q_exp_tiger[i];
-      es_tiger[i] = 0.1 * s_exp_tiger[i];
-      ee_tiger[i] = 0.01 * e_exp_tiger[i];
-      er_tiger[i] = 0.05 * r_exp_tiger[i];
-      eg_tiger[i] = 0.1 * g_exp_tiger[i];
+      TGraphErrors* g_QS_exp = MakeStyledGraph(kSizeAPV, q_exp_apv, s_exp_apv, eq_exp_apv, es_exp_apv, kBlack, 20);
+      mg_QS->Add(g_QS_exp);
+      mg_QE->Add(MakeStyledGraph(kSizeAPV, q_exp_apv, e_exp_apv, eq_exp_apv, ee_exp_apv, kBlack, 20));
+      mg_QR->Add(MakeStyledGraph(kSizeAPV, q_exp_apv, r_exp_apv, eq_exp_apv, er_exp_apv, kBlack, 20));
+      mg_gainQ->Add(MakeStyledGraph(kSizeAPV, g_exp_apv, q_exp_apv, eg_apv, eq_exp_apv, kBlack, 20));
+      mg_gainS->Add(MakeStyledGraph(kSizeAPV, g_exp_apv, s_exp_apv, eg_apv, es_exp_apv, kBlack, 20));
+      mg_gainE->Add(MakeStyledGraph(kSizeAPV, g_exp_apv, e_exp_apv, eg_apv, ee_exp_apv, kBlack, 20));
+      mg_gainR->Add(MakeStyledGraph(kSizeAPV, g_exp_apv, r_exp_apv, eg_apv, er_exp_apv, kBlack, 20));
+      mg_hvQ->Add(MakeStyledGraph(kSizeAPV, hv_exp_apv, q_exp_apv, ehv_exp_apv, eq_exp_apv, kBlack, 20));
+      mg_hvS->Add(MakeStyledGraph(kSizeAPV, hv_exp_apv, s_exp_apv, ehv_exp_apv, es_exp_apv, kBlack, 20));
+      mg_hvE->Add(MakeStyledGraph(kSizeAPV, hv_exp_apv, e_exp_apv, ehv_exp_apv, ee_exp_apv, kBlack, 20));
+      mg_hvR->Add(MakeStyledGraph(kSizeAPV, hv_exp_apv, r_exp_apv, ehv_exp_apv, er_exp_apv, kBlack, 20));
+      leg->AddEntry(g_QS_exp, "Experimental data - APV", "lp");
+      q_exp = q_exp_apv; s_exp = s_exp_apv; e_exp = e_exp_apv; r_exp = r_exp_apv;
     }
 
-    TGraphErrors* g_QS_exp = MakeStyledGraph(kSizeTIGER, q_exp_tiger, s_exp_tiger, eq_tiger, es_tiger, kBlack, 20);
-    mg_QS->Add(g_QS_exp);
-    mg_QE->Add(MakeStyledGraph(kSizeTIGER, q_exp_tiger, e_exp_tiger, eq_tiger, ee_tiger, kBlack, 20));
-    mg_QR->Add(MakeStyledGraph(kSizeTIGER, q_exp_tiger, r_exp_tiger, eq_tiger, er_tiger, kBlack, 20));
-    mg_gainQ->Add(MakeStyledGraph(kSizeTIGER, g_exp_tiger, q_exp_tiger, eg_tiger, eq_tiger, kBlack, 20));
-    mg_gainS->Add(MakeStyledGraph(kSizeTIGER, g_exp_tiger, s_exp_tiger, eg_tiger, es_tiger, kBlack, 20));
-    mg_gainE->Add(MakeStyledGraph(kSizeTIGER, g_exp_tiger, e_exp_tiger, eg_tiger, ee_tiger, kBlack, 20));
-    mg_gainR->Add(MakeStyledGraph(kSizeTIGER, g_exp_tiger, r_exp_tiger, eg_tiger, er_tiger, kBlack, 20));
-    mg_hvQ->Add(MakeStyledGraph(kSizeTIGER, hv_exp_tiger, q_exp_tiger, ehv_exp_tiger, eq_tiger, kBlack, 20));
-    mg_hvS->Add(MakeStyledGraph(kSizeTIGER, hv_exp_tiger, s_exp_tiger, ehv_exp_tiger, es_tiger, kBlack, 20));
-    mg_hvE->Add(MakeStyledGraph(kSizeTIGER, hv_exp_tiger, e_exp_tiger, ehv_exp_tiger, ee_tiger, kBlack, 20));
-    mg_hvR->Add(MakeStyledGraph(kSizeTIGER, hv_exp_tiger, r_exp_tiger, ehv_exp_tiger, er_tiger, kBlack, 20));
-    leg->AddEntry(g_QS_exp, "Experimental data - TIGER", "lp");
+    g_ref = g_exp_apv; hv_ref = hv_exp_apv;
+    n_ref = kSizeAPV;
+    plot_title = plot_exp ? "HV scan SIM + EXP (APV)" : "HV scan SIM (APV)";
+  } else if (mode == "TIGER") {
+    if (plot_exp) {
+      double eq_tiger[kSizeTIGER], es_tiger[kSizeTIGER], ee_tiger[kSizeTIGER], er_tiger[kSizeTIGER], eg_tiger[kSizeTIGER];
+      for (int i = 0; i < kSizeTIGER; i++) {
+        eq_tiger[i] = 0.1 * q_exp_tiger[i];
+        es_tiger[i] = 0.1 * s_exp_tiger[i];
+        ee_tiger[i] = 0.01 * e_exp_tiger[i];
+        er_tiger[i] = 0.05 * r_exp_tiger[i];
+        eg_tiger[i] = 0.1 * g_exp_tiger[i];
+      }
+
+      TGraphErrors* g_QS_exp = MakeStyledGraph(kSizeTIGER, q_exp_tiger, s_exp_tiger, eq_tiger, es_tiger, kBlack, 20);
+      mg_QS->Add(g_QS_exp);
+      mg_QE->Add(MakeStyledGraph(kSizeTIGER, q_exp_tiger, e_exp_tiger, eq_tiger, ee_tiger, kBlack, 20));
+      mg_QR->Add(MakeStyledGraph(kSizeTIGER, q_exp_tiger, r_exp_tiger, eq_tiger, er_tiger, kBlack, 20));
+      mg_gainQ->Add(MakeStyledGraph(kSizeTIGER, g_exp_tiger, q_exp_tiger, eg_tiger, eq_tiger, kBlack, 20));
+      mg_gainS->Add(MakeStyledGraph(kSizeTIGER, g_exp_tiger, s_exp_tiger, eg_tiger, es_tiger, kBlack, 20));
+      mg_gainE->Add(MakeStyledGraph(kSizeTIGER, g_exp_tiger, e_exp_tiger, eg_tiger, ee_tiger, kBlack, 20));
+      mg_gainR->Add(MakeStyledGraph(kSizeTIGER, g_exp_tiger, r_exp_tiger, eg_tiger, er_tiger, kBlack, 20));
+      mg_hvQ->Add(MakeStyledGraph(kSizeTIGER, hv_exp_tiger, q_exp_tiger, ehv_exp_tiger, eq_tiger, kBlack, 20));
+      mg_hvS->Add(MakeStyledGraph(kSizeTIGER, hv_exp_tiger, s_exp_tiger, ehv_exp_tiger, es_tiger, kBlack, 20));
+      mg_hvE->Add(MakeStyledGraph(kSizeTIGER, hv_exp_tiger, e_exp_tiger, ehv_exp_tiger, ee_tiger, kBlack, 20));
+      mg_hvR->Add(MakeStyledGraph(kSizeTIGER, hv_exp_tiger, r_exp_tiger, ehv_exp_tiger, er_tiger, kBlack, 20));
+      leg->AddEntry(g_QS_exp, "Experimental data - TIGER", "lp");
+      q_exp = q_exp_tiger; s_exp = s_exp_tiger; e_exp = e_exp_tiger; r_exp = r_exp_tiger;
+    }
 
     g_ref = g_exp_tiger; hv_ref = hv_exp_tiger;
-    q_exp = q_exp_tiger; s_exp = s_exp_tiger; e_exp = e_exp_tiger; r_exp = r_exp_tiger;
     n_ref = kSizeTIGER;
-    plot_title = "HV scan SIM + EXP (TIGER)";
+    plot_title = plot_exp ? "HV scan SIM + EXP (TIGER)" : "HV scan SIM (TIGER)";
+  } else if (mode == "TORA") {
+    // TORA uses the same 10 HV/Gain grid as APV (520-670 V), without experimental overlay
+    g_ref = g_exp_apv; hv_ref = hv_exp_apv;
+    n_ref = kSizeAPV;
+    plot_title = "HV scan SIM (TORA)";
   } else {
-    cout << "ERROR: unknown mode '" << mode << "'. Use \"APV\" or \"TIGER\"." << endl;
+    cout << "ERROR: unknown mode '" << mode << "'. Use \"APV\", \"TIGER\", or \"TORA\"." << endl;
     return;
   }
 

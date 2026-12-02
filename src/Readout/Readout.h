@@ -42,6 +42,13 @@ namespace PARSIFAL2{
     uint64_t insitu_aux_above_thr     = 0;
     double   insitu_aux_mean_fC       = 0.0;
     double   insitu_aux_m2_fC2        = 0.0;
+    // Run-level noise-only fired strips and noise-rate monitoring (post Extract_Charge_Time)
+    uint64_t n_events                 = 0;   // Simulated events processed
+    uint64_t n_strips_per_evt         = 0;   // Simulated strips per event
+    uint64_t n_total_ch               = 0;   // Total simulated strip-windows (n_events * n_strips_per_evt)
+    double   acq_window_ns            = 0.0; // Acquisition time window per event per strip [ns]
+    uint64_t noise_fired_strips       = 0;   // Zero-signal strips with AboveThr == true (fired purely by noise)
+    uint64_t noise_fired_events       = 0;   // Events with at least one noise-only fired strip
 
     double Get_InSitu_Std_fC() const {
       return (insitu_n_samples > 1)
@@ -64,6 +71,48 @@ namespace PARSIFAL2{
                  ? (100.0 * static_cast<double>(insitu_aux_above_thr) /
                     static_cast<double>(insitu_n_empty_ch))
                  : 0.0;
+    }
+    double Get_Empty_StripTime_s() const {
+      return static_cast<double>(insitu_n_empty_ch) * acq_window_ns * 1e-9;
+    }
+    double Get_Total_StripTime_s() const {
+      return static_cast<double>(n_total_ch) * acq_window_ns * 1e-9;
+    }
+    double Get_NoiseFired_Frac_Empty_Pct() const {
+      return (insitu_n_empty_ch > 0)
+                 ? (100.0 * static_cast<double>(noise_fired_strips) /
+                    static_cast<double>(insitu_n_empty_ch))
+                 : 0.0;
+    }
+    double Get_NoiseFired_PerEvt() const {
+      return (n_events > 0)
+                 ? (static_cast<double>(noise_fired_strips) / static_cast<double>(n_events))
+                 : 0.0;
+    }
+    // Unbiased per-strip noise rate normalized to zero-signal strip-time [Hz/strip]
+    double Get_NoiseRate_PerStrip_Hz() const {
+      const double t_s = Get_Empty_StripTime_s();
+      return (t_s > 0.0) ? (static_cast<double>(noise_fired_strips) / t_s) : 0.0;
+    }
+    double Get_NoiseRate_PerStrip_Err_Hz() const {
+      const double t_s = Get_Empty_StripTime_s();
+      return (t_s > 0.0 && noise_fired_strips > 0)
+                 ? (std::sqrt(static_cast<double>(noise_fired_strips)) / t_s)
+                 : 0.0;
+    }
+    // 90% C.L. Poisson upper limit (-ln(0.10) = 2.302585) when noise_fired_strips == 0 [Hz/strip]
+    double Get_NoiseRate_PerStrip_UL90_Hz() const {
+      const double t_s = Get_Empty_StripTime_s();
+      return (t_s > 0.0) ? (2.302585092994046 / t_s) : 0.0;
+    }
+    // Observed per-strip noise rate normalized to total simulated strip-time (N_strips * N_evt * T_win) [Hz/strip]
+    double Get_NoiseRate_AllStrips_Norm_Hz() const {
+      const double t_s = Get_Total_StripTime_s();
+      return (t_s > 0.0) ? (static_cast<double>(noise_fired_strips) / t_s) : 0.0;
+    }
+    // Equivalent total noise rate across all simulated strips (N_strips * per-strip unbiased rate) [Hz]
+    double Get_NoiseRate_Detector_Hz() const {
+      return Get_NoiseRate_PerStrip_Hz() * static_cast<double>(n_strips_per_evt);
     }
   };
 
@@ -191,6 +240,7 @@ namespace PARSIFAL2{
     bool      Use_Gaussian_Noise() const {return (Get_Electronics() == 2) || Gaussian_Noise_APV_TIGER;};
     void      Calibrate_And_Validate_Noise();
     void      Accumulate_InSitu_Noise(const std::vector<uint8_t>& empty_ch);
+    void      Accumulate_Noise_Hits(const std::vector<uint8_t>& empty_ch);
     double    TORA_shaper_unit(double t) const {
       if (t > 0 && tau_TORA > 0) return TMath::Exp(1.)*(t/tau_TORA*TMath::Exp(-t/tau_TORA));
       return 0;

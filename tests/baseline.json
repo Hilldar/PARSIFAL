@@ -41,11 +41,11 @@
     "metrics": {
       "angle": 0,
       "QindMPV": 90.3528,
-      "Qread": 73.0297,
-      "RatioQ": 0.5647,
-      "Size": 2.2,
-      "CCres": 110.0,
-      "TPCres": 267.0,
+      "Qread": 87.0979,
+      "RatioQ": 0.6738,
+      "Size": 3.0,
+      "CCres": 56.0,
+      "TPCres": 791.0,
       "T0res": 0.0,
       "Eff": 1.0
     }

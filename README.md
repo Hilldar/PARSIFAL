@@ -85,9 +85,10 @@ parsifal -O <runID> <angle>
 # Run deterministic 3-ASIC regression test suite (APV, TIGER, TORA)
 bash tests/regression_test.sh
 
-# Generate HV scan comparison PDFs against experimental APV/TIGER data
+# Generate HV scan comparison PDFs against experimental APV/TIGER data (or TORA simulation-only)
 root -l -b -q 'src/Plot/HVscan.C("APV","data","pdf")'
 root -l -b -q 'src/Plot/HVscan.C("TIGER","data","pdf")'
+root -l -b -q 'src/Plot/HVscan.C("TORA","data","pdf")'
 ```
 
 ---
@@ -135,6 +136,12 @@ Each numeric row in `run_list.txt` specifies a **27-column** run configuration:
 ---
 
 ## ChangeLog
+
+### 2026-12-02
+- Added noise-only fired-strip tracking and end-of-run noise rate reporting across all 3 ASICs (`ElectronicChannel::noise_only_hit`, `Readout::Accumulate_Noise_Hits()`, `NoiseReport` exposure & Poisson / 90% C.L. rates, `TTree` branches `channel_noise_only_hit` and `n_noise_hits`, stdout + `info_sim_angle<deg>.txt`).
+- Extended `src/Plot/HVscan.C` with `mode = "TORA"` (`520–670 V`, default `50-59`) and `bool plot_exp = true` (auto-disabled for TORA); updated `run_list.txt` debug runs (`0–2`) and TORA scan (`50–59`, `TORA_thr_trail = 6 fC`) and refreshed `tests/baseline.json`.
+- Set TORA 3rd-order shaper as default (`TORA_shaper_order = 3`), added calibrated Gaussian white-noise control (`src/Electronics/noise_calib.txt`, `--gaussian-noise`, `--recalib-noise`), and migrated the 4 Riegler (2016) resistive parameters (`Resistive_sq_MOhm`, `Resistive_d1_mm`, `Resistive_eps_r1`, `Resistive_hq_mm`) into a clean 27-column `run_list.txt`.
+- Standardized resistive dispersion on the exact quasi-static multilayer Riegler (2016) model (`M = 8` sub-strip) and added `PARSIFAL_GUIDE.md`.
 
 ### 2026-11-27
 - Added modular resistive charge-dispersion models in `src/Resistive/Resistive.h` (`0`=STD T2K+Shepherd, `1`=Djunes, `2`=Morello, `3`=Exp/Laplace, `4`=Lorentz/Cauchy, `5`=2D-PRF, `6`=Dixit Prompt+Delayed Voigt, `7`=Two-Scale Dixit Prompt+bi-RC), with `--resistive-model <0..7>` CLI override in `src/main/main_sim.C` and source logging in `info_sim_angle<deg>.txt`.

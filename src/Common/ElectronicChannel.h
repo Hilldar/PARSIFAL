@@ -111,7 +111,7 @@ namespace PARSIFAL2{
       h_time_apv(), h_time_int_tora(),
       PrintNTuple(PrintNTuple_Channel), ElectronicsType(0), channelID(-1), type(0),
       pitch(0), charge(0), time(0), dtime(0), n_electrons(0),
-      above_thr(false), above_thr_E(false), above_thr_T(false),
+      above_thr(false), above_thr_E(false), above_thr_T(false), noise_only_hit(false),
       t_thr_E(0), t_Q_E(0), t_rising_raw(0), t_rising_E(0), t_rising_T(0),
       t_falling_raw(0), t_falling_E(0), t_falling_T(0),
       V_thr_T(10), V_thr_E(10), V_thrRise(10), V_thrTrail(0),
@@ -134,7 +134,7 @@ namespace PARSIFAL2{
       h_time_int_tora(n_ns, 0, n_ns),
       PrintNTuple(PrintNTuple_Channel), position(pos), ElectronicsType(0),
       channelID(ich), type(tipo), pitch(passo), charge(0), time(0), dtime(0), n_electrons(0),
-      above_thr(false), above_thr_E(false), above_thr_T(false),
+      above_thr(false), above_thr_E(false), above_thr_T(false), noise_only_hit(false),
       t_thr_E(0), t_Q_E(0), t_rising_raw(0), t_rising_E(0), t_rising_T(0),
       t_falling_raw(0), t_falling_E(0), t_falling_T(0),
       V_thr_T(10), V_thr_E(10), V_thrRise(10), V_thrTrail(0),
@@ -186,6 +186,7 @@ namespace PARSIFAL2{
     bool      Get_AboveThr      ()          {return above_thr;};
     bool      Get_AboveThr_T    ()          {return above_thr_T;};
     bool      Get_AboveThr_E    ()          {return above_thr_E;};
+    bool      Get_NoiseOnlyHit  () const    {return noise_only_hit;};
     float     Get_Saturation_APV()          {return saturation_apv;};
     float     Get_Saturation_TIGER()        {return saturation_tiger;};
     float     Get_Saturation_TORA()         {return saturation_tora;};
@@ -208,6 +209,7 @@ namespace PARSIFAL2{
     void      Set_AboveThr      (bool   io) {above_thr=io;};
     void      Set_AboveThr_T    (bool   io) {above_thr_T=io;};
     void      Set_AboveThr_E    (bool   io) {above_thr_E=io;};
+    void      Set_NoiseOnlyHit  (bool   io) {noise_only_hit=io;};
     void      Set_V_thr_T       (float  io) {V_thr_T=io;};
     void      Set_V_thr_E       (float  io) {V_thr_E=io;};
     void      Set_V_thrRise     (float  io) {V_thrRise=io;};
@@ -218,7 +220,7 @@ namespace PARSIFAL2{
     void      Set_Gain_TORA     (double io) {gain_TORA=io;};
 
     void      ResetNelectrons   ()          {n_electrons=0;};
-    void      Reset             ()          {Reset_Time(); Set_Charge(0); Set_Time(0); Set_dTime(0);};
+    void      Reset             ()          {Reset_Time(); Set_Charge(0); Set_Time(0); Set_dTime(0); Set_AboveThr(false); Set_AboveThr_E(false); Set_AboveThr_T(false); Set_NoiseOnlyHit(false);};
     void      Reset_Time        () {
       h_time_raw.Reset();
       if(sub_active_mask != 0u){
@@ -438,6 +440,7 @@ namespace PARSIFAL2{
     bool      above_thr;
     bool      above_thr_E;
     bool      above_thr_T;
+    bool      noise_only_hit;
     double    t_thr_E;
     double    t_Q_E;
     double    t_rising_raw;

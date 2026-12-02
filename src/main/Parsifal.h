@@ -271,6 +271,8 @@ namespace PARSIFAL2{
     vector<bool>        channel_above_thr;
     vector<bool>        channel_above_thr_E;
     vector<bool>        channel_above_thr_T;
+    vector<bool>        channel_noise_only_hit;
+    int                 n_noise_hits = 0;
     vector<double>      channel_t_rising_raw;
     vector<double>      channel_t_rising_E;
     vector<double>	channel_t_rising_T;

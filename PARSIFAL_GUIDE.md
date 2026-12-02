@@ -210,6 +210,9 @@ root -l -b -q 'src/Plot/HVscan.C("APV", "30-39:Riegler Standard (30-39)", "APV_s
 # TIGER standard 15-HV scan (10-24)
 root -l -b -q 'src/Plot/HVscan.C("TIGER", "10-24:Riegler Standard (10-24)", "TIGER_std")'
 
+# TORA standard 10-HV scan (50-59, simulation-only: plot_exp auto-disabled)
+root -l -b -q 'src/Plot/HVscan.C("TORA", "50-59:TORA 3rd-order (50-59)", "TORA_std")'
+
 # Overlay multiple scans with semicolon-separated entries
 root -l -b -q 'src/Plot/HVscan.C("APV", "30-39:Run A;130-139:Run B", "APV_cmp")'
 ```
