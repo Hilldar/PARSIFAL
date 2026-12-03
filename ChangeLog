@@ -1,6 +1,10 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-03] - RF / AI (TORA Parametric Scan Configurations & Noise Calibration Cache)
+- Added TORA 3rd-order shaper noise calibration entries for `tau = 25, 50, 250 ns` to `src/Electronics/noise_calib.txt`.
+- Added TORA parametric HV scan blocks (`60-259`, 238 total numeric runs, validated with 0 errors) in `run_list.txt` covering shaping time (`25, 50, 150, 250 ns`), gain (`2, 6, 8, 12 mV/fC`), and noise/threshold scans (`4/6 fC`, `2 sigma`, and 1,000-event `3 sigma`).
+
 [2026-12-02] - RF / AI (Noise-Only Hit Tracking & Rate Reporting, TORA HVscan Mode & Thresholds)
 - Added noise-only fired-strip tracking and end-of-run noise rate reporting across all 3 ASICs (`APV`, `TIGER`, `TORA`): `ElectronicChannel::noise_only_hit`, `Readout::Accumulate_Noise_Hits()`, extended `NoiseReport` (empty-strip exposure `T_empty`, full exposure `T_all`, acquisition window `675 ns` APV / `1500 ns` TIGER & TORA, unbiased per-strip rate with Poisson uncertainty or 90% C.L. upper limit, and total detector rate), new `TTree` branches `channel_noise_only_hit` and `n_noise_hits` in `Parsifal.{h,C}`, and stdout + `info_sim_angle<deg>.txt` reporting.
 - Extended `src/Plot/HVscan.C` with `mode = "TORA"` (10 HV points `520–670 V`, default `50-59`) and `bool plot_exp = true` (auto-disabled for TORA) to plot simulated HV scans without experimental overlay or RMSE.
