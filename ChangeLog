@@ -1,6 +1,11 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-05] - RF / AI (Audit Phase P1 Part 1: Exact O(N) IIR Shapers & Resistive/Ion-Tail Commutation)
+- Replaced $O(N \cdot L)$ shaper convolutions in `Readout::Integration()` and `Readout::Calibrate_And_Validate_Noise()` (`src/Readout/Readout.C`) with mathematically exact $O(N)$ IIR recurrences (`ApplyIIR_CRRC1`, `ApplyIIR_CRRC3`, `ApplyIIR_TigerT`, `ApplyIIR_TigerE`, `ApplyIIR_TigerET`) covering APV25, TIGER T/E, and TORA 1st/3rd-order shapers.
+- Commuted the linear ion-tail convolution out of `Readout::Induce_on_channel()` (`src/Readout/Readout.{h,C}`, `src/Resistive/Resistive.C`): replaced linear strip search with $O(1)$ direct index lookup (`Xview`/`Yview`), deposited sparse delta impulses in sub-strip bins for `Resistive::Resist()`, and applied an exact $O(N)$ `Readout::Apply_Ion_Tail()` recurrence (exponential and boxcar modes) once per active destination strip.
+- Verified 0 `-Wall` warnings, bit-for-bit regression invariance (`tests/regression_test.sh --threads 1` and `--threads 2`), and 1-thread speedups on 50 events (noise ON): APV `23.7 ms/evt` (`3.7x` vs pre-P0), TIGER `20.2 ms/evt` (`8.4x` vs pre-P0), TORA `9.4 ms/evt` (`13.4x` vs pre-P0).
+
 [2026-12-05] - RF / AI (Audit Phase P0: Makefile Hardening & Critical Physics/Readout/Plot Bugfixes)
 - Hardened `Makefile`: added `PARSIFAL ?= $(CURDIR)` default (preventing `rm -rf /lib` / `/bin` when `$PARSIFAL` is unset), order-only directory prerequisites for parallel `make -j`, `:=` evaluation for `root-config`, proper `LDLIBS` link order after `$^`, `-O3` optimization (with optional `NATIVE=1` for `-march=native`), removed dead `EXEC0`/`main_test.C` rules, and wired `make test` to `tests/regression_test.sh`.
 - Fixed `ElectronDrift` (`src/ElectronDrift/ElectronDrift.{h,C}`, `src/main/main_sim.C`): replaced diverging `[0, 6] mm` cubic polynomials on `Setup == 1` (µ-RWELL) with physical Fick's law $\sigma(z)=\sqrt{\sigma_0^2+D^2 z}$ ($\sigma_0=2.34\,\mu\text{m}, D_T=118.5\,\mu\text{m}/\sqrt{\text{cm}}$ spatial; $\sigma_0=3.29\,\text{ns}, D_{L,t}=7.06\,\text{ns}/\sqrt{\text{cm}}$ temporal), aligned `z = gap - z` in `Get_X`/`Get_Y` for `Setup == 0`, and added an explicit error guard (clean exit code `1`) when `--bfield 1` is requested on `Setup == 1`.

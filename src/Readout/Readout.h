@@ -138,6 +138,7 @@ namespace PARSIFAL2{
     void                       Set_Noise_fC      (double io);
     void                       Set_Threshold_fC  (double io){threshold_fC=io;};
     void                       Set_IonTailLength (double io);
+    void                       Apply_Ion_Tail    (double* arr, int len) const;
     void                       Set_FastSlowRatio (double io){IT_ratio_fast_slow=io;};
     void                       Set_APV_ped       (double io){mmdaq_ped=io;};
     void                       Set_APV_thr       (double io){mmdaq_thr_factor=io;};

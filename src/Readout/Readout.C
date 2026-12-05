@@ -18,6 +18,86 @@ namespace PARSIFAL2{
     constexpr int kNoiseToyTraces    = 800;
     constexpr double kNoiseWarnPct   = 3.0;
 
+    // Exact O(N) IIR shaper filters matching the discrete impulse responses in Readout.h.
+    // Input x[0 .. total_ns - 2] corresponds to 1-based time indices it = 1 .. total_ns - 1;
+    // output out[1 .. n_ns - 1] accumulates jt = n_ns_buffer + 1 .. total_ns - 1.
+    inline void ApplyIIR_CRRC1(const double* __restrict__ x, int total_ns, int buf_ns,
+                               double tau, double gain, double* __restrict__ out) {
+      if (tau <= 0.0) return;
+      const double a = std::exp(-1.0 / tau);
+      const double scale = gain * (TMath::Exp(1.0) / tau);
+      double s0 = 0.0, s1 = 0.0;
+      for (int jt = 1; jt < total_ns; jt++) {
+        s1 = a * (s1 + s0);
+        s0 = a * s0 + x[jt - 1];
+        if (jt > buf_ns) {
+          out[jt - buf_ns] += scale * s1;
+        }
+      }
+    }
+
+    inline void ApplyIIR_CRRC3(const double* __restrict__ x, int total_ns, int buf_ns,
+                               double tau, double gain, double* __restrict__ out) {
+      if (tau <= 0.0) return;
+      const double a = std::exp(-3.0 / tau);
+      const double scale = gain * (std::exp(3.0) / (tau * tau * tau));
+      double s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0;
+      for (int jt = 1; jt < total_ns; jt++) {
+        s3 = a * (s3 + 3.0 * s2 + 3.0 * s1 + s0);
+        s2 = a * (s2 + 2.0 * s1 + s0);
+        s1 = a * (s1 + s0);
+        s0 = a * s0 + x[jt - 1];
+        if (jt > buf_ns) {
+          out[jt - buf_ns] += scale * s3;
+        }
+      }
+    }
+
+    inline void ApplyIIR_TigerT(const double* __restrict__ x, int total_ns, int buf_ns,
+                                double scale, double* __restrict__ out) {
+      const double a1 = std::exp(-1.0 / 3.0);
+      const double a2 = std::exp(-1.0 / 20.0);
+      const double a3 = std::exp(-1.0 / 100.0);
+      const double c1 = scale * (2000.0 * 0.00181928);
+      const double c2 = scale * (-2000.0 * 0.0147059);
+      const double c3 = scale * (2000.0 * 0.0128866);
+      double e1 = 0.0, e2 = 0.0, e3 = 0.0;
+      for (int jt = 12; jt < total_ns; jt++) {
+        const double xt = x[jt - 12];
+        e1 = a1 * (e1 + xt);
+        e2 = a2 * (e2 + xt);
+        e3 = a3 * (e3 + xt);
+        if (jt > buf_ns) {
+          out[jt - buf_ns] += c1 * e1 + c2 * e2 + c3 * e3;
+        }
+      }
+    }
+
+    inline void ApplyIIR_TigerE(const double* __restrict__ x, int total_ns, int buf_ns,
+                                double scale, double* __restrict__ out) {
+      const double b1 = std::exp(-0.0385647);
+      const double b2 = std::exp(-0.0114353);
+      const double g  = scale * 0.000627357;
+      double p1 = 0.0, q1 = 0.0;
+      double p2 = 0.0, q2 = 0.0;
+      for (int jt = 7; jt < total_ns; jt++) {
+        const double xe = x[jt - 7];
+        p1 = b1 * (p1 + xe);
+        q1 = b1 * q1 + p1;
+        p2 = b2 * (p2 + xe);
+        q2 = b2 * q2 + p2;
+        if (jt > buf_ns) {
+          out[jt - buf_ns] += g * (1358.7 * (q1 + q2) + 100164.0 * (p1 - p2));
+        }
+      }
+    }
+
+    inline void ApplyIIR_TigerET(const double* __restrict__ x, int total_ns, int buf_ns,
+                                 double* __restrict__ out_T, double* __restrict__ out_E) {
+      ApplyIIR_TigerT(x, total_ns, buf_ns, 1.0, out_T);
+      ApplyIIR_TigerE(x, total_ns, buf_ns, 1.0, out_E);
+    }
+
     // RAII POSIX advisory file lock for process-safe cache updates during parallel scans
     class ScopedFileLock {
     public:
@@ -232,6 +312,35 @@ namespace PARSIFAL2{
     }
   }
 
+  void Readout::Apply_Ion_Tail(double* arr, int len) const {
+    if(NO_Ion_Tail || len <= 0 || IT_Lenght <= 0.0) return;
+    const double ele_w = 1.0 - IT_ratio_fast_slow;
+    std::vector<double> x_copy(arr + 1, arr + 1 + len);
+    if(Get_Effective_Ion_Tail_Mode() == 1 && !it_exp_weights.empty()){
+      const int K = static_cast<int>(it_exp_weights.size());
+      const double a  = std::exp(-1.0 / IT_Lenght);
+      const double aK = std::exp(-static_cast<double>(K) / IT_Lenght);
+      const double ion_scale = IT_ratio_fast_slow * it_exp_weights[0];
+      double e_acc = 0.0;
+      for(int t = 1; t <= len; t++){
+        const double xt    = x_copy[t - 1];
+        const double x_old = (t > K) ? x_copy[t - 1 - K] : 0.0;
+        e_acc = a * e_acc + xt - aK * x_old;
+        arr[t] = ele_w * xt + ion_scale * e_acc;
+      }
+    } else {
+      const int L = std::max(1, static_cast<int>(std::ceil(IT_Lenght)));
+      const double ion_scale = IT_ratio_fast_slow * IT_amplitude;
+      double b_acc = 0.0;
+      for(int t = 1; t <= len; t++){
+        const double xt    = x_copy[t - 1];
+        const double x_old = (t > L) ? x_copy[t - 1 - L] : 0.0;
+        b_acc += xt - x_old;
+        arr[t] = ele_w * xt + ion_scale * b_acc;
+      }
+    }
+  }
+
   void Readout::Set_Noise_fC(double io){
     sigma_noise_fC=io;
     //Configure the noise level
@@ -406,8 +515,6 @@ namespace PARSIFAL2{
 
   void Readout::Induce_on_channel(int type, double position, double time, int weight){
     if(channel.empty()) return;
-    float electron_weight = 1;
-    if(!NO_Ion_Tail) electron_weight = 1-IT_ratio_fast_slow;
     const int n_sub = Get_Effective_SubStrip_Bins();
     auto compute_sub_bin = [n_sub](double dx, double pitch_val) -> int {
       if(n_sub <= 1 || pitch_val <= 0.0) return 0;
@@ -418,35 +525,17 @@ namespace PARSIFAL2{
     if(Get_Setup()==0 || Get_Setup()==1){
       if(type==Xview){
         const double pitch1 = geometry->Get_Pitch1();
-        for(size_t ich=0;ich<channel.size();ich++){
-          if(type==channel.at(ich)->Get_Type()){
-            const double dx = position - channel.at(ich)->Get_Position().Get_X();
+        const int n1 = geometry->Get_NumberOfStrip1();
+        if(pitch1 > 0.0 && n1 > 0){
+          const int ich = static_cast<int>(std::floor(position / pitch1 + 0.5 * n1 + 0.5));
+          if(ich >= 0 && ich < n1 && static_cast<size_t>(ich) < channel.size() &&
+             channel[ich]->Get_Type() == Xview){
+            const double dx = position - channel[ich]->Get_Position().Get_X();
             if(std::abs(dx) < 0.5 * pitch1){
               const int sub = compute_sub_bin(dx, pitch1);
-              // Ion tail induction
-              if(!NO_Ion_Tail){
-                if(Get_Effective_Ion_Tail_Mode() == 1 && !it_exp_weights.empty()){
-                  const double ion_tot = weight * IT_ratio_fast_slow;
-                  const int t0_int = static_cast<int>(time);
-                  const int k_lim = std::min(static_cast<int>(it_exp_weights.size()), n_ns - t0_int);
-                  for(int k = 0; k < k_lim; k++){
-                    if(t0_int + k >= 0){
-                      channel.at(ich)->Fill_Time_Sub(sub, n_sub, t0_int + k, ion_tot * it_exp_weights[k]);
-                    }
-                  }
-                } else {
-                  const float ion_amp = weight*IT_amplitude*IT_ratio_fast_slow;
-                  for(int itime_ion=time;itime_ion<time+IT_Lenght;itime_ion++){
-                    if(itime_ion<n_ns){
-                      channel.at(ich)->Fill_Time_Sub(sub, n_sub, itime_ion, ion_amp);
-                    }
-                  }
-                }
-              }
-              // Electron induction
-              float ele_amp = weight*electron_weight;
-              channel.at(ich)->Fill_Time_Sub(sub, n_sub, time, ele_amp);
-              channel.at(ich)->Add_electrons(weight);
+              // Deposit delta charge here; ion-tail convolution commutes with Resistive::Resist()
+              channel[ich]->Fill_Time_Sub(sub, n_sub, time, static_cast<double>(weight));
+              channel[ich]->Add_electrons(weight);
               return;
             }
           }
@@ -455,34 +544,19 @@ namespace PARSIFAL2{
       }
       else if(type==Yview){
         const double pitch2 = geometry->Get_Pitch2();
-        for(size_t ich=0;ich<channel.size();ich++){
-          if(type==channel.at(ich)->Get_Type()){
-            const double dy = position - channel.at(ich)->Get_Position().Get_Y();
+        const int n1 = geometry->Get_NumberOfStrip1();
+        const int n2 = geometry->Get_NumberOfStrip2();
+        if(pitch2 > 0.0 && n2 > 0){
+          const int iy  = static_cast<int>(std::floor(position / pitch2 + 0.5 * n2 + 0.5));
+          const int ich = n1 + iy;
+          if(iy >= 0 && iy < n2 && static_cast<size_t>(ich) < channel.size() &&
+             channel[ich]->Get_Type() == Yview){
+            const double dy = position - channel[ich]->Get_Position().Get_Y();
             if(std::abs(dy) < 0.5 * pitch2){
               const int sub = compute_sub_bin(dy, pitch2);
-              // Ion tail induction (consistent with Xview)
-              if(!NO_Ion_Tail){
-                if(Get_Effective_Ion_Tail_Mode() == 1 && !it_exp_weights.empty()){
-                  const double ion_tot = weight * IT_ratio_fast_slow;
-                  const int t0_int = static_cast<int>(time);
-                  const int k_lim = std::min(static_cast<int>(it_exp_weights.size()), n_ns - t0_int);
-                  for(int k = 0; k < k_lim; k++){
-                    if(t0_int + k >= 0){
-                      channel.at(ich)->Fill_Time_Sub(sub, n_sub, t0_int + k, ion_tot * it_exp_weights[k]);
-                    }
-                  }
-                } else {
-                  const float ion_amp = weight*IT_amplitude*IT_ratio_fast_slow;
-                  for(int itime_ion=time;itime_ion<time+IT_Lenght;itime_ion++){
-                    if(itime_ion<n_ns){
-                      channel.at(ich)->Fill_Time_Sub(sub, n_sub, itime_ion, ion_amp);
-                    }
-                  }
-                }
-              }
-              float ele_amp = weight*electron_weight;
-              channel.at(ich)->Fill_Time_Sub(sub, n_sub, time, ele_amp);
-              channel.at(ich)->Add_electrons(weight);
+              // Deposit delta charge here; ion-tail convolution commutes with Resistive::Resist()
+              channel[ich]->Fill_Time_Sub(sub, n_sub, time, static_cast<double>(weight));
+              channel[ich]->Add_electrons(weight);
               return;
             }
           }
@@ -819,9 +893,9 @@ namespace PARSIFAL2{
     if(slope_analytical <= 0.0) slope_analytical = 1.0;
     double slope_aux_analytical = h_aux.empty() ? 0.0 : compute_analytical_slope(h_aux, klen_aux);
 
-    // Helper: deterministic toy-MC through Gaussian white noise -> optional FFT -> shaper convolution
-    auto run_toy_mc_std = [&](const std::vector<double>& k, int kl,
-                              double sigma_in, UInt_t seed_base, int n_traces) -> double {
+    // Helper: deterministic toy-MC through Gaussian white noise -> optional FFT -> exact O(N) IIR shaper
+    // shaper_mode: 0=APV CR-RC1, 1=TIGER E-branch (unit), 2=TIGER T-branch (unit), 3=TORA CR-RC1 (unit), 4=TORA CR-RC3 (unit)
+    auto run_toy_mc_std = [&](int shaper_mode, double sigma_in, UInt_t seed_base, int n_traces) -> double {
       std::vector<std::vector<double>> traces(n_traces, std::vector<double>(total_ns, 0.0));
       #pragma omp parallel for
       for(int itoy = 0; itoy < n_traces; itoy++){
@@ -865,20 +939,21 @@ namespace PARSIFAL2{
 
       struct ToyStats { uint64_t n = 0; double mean = 0.0; double m2 = 0.0; };
       std::vector<ToyStats> stats(n_traces);
-      const double* __restrict__ k_ptr = k.data();
       #pragma omp parallel for
       for(int itoy = 0; itoy < n_traces; itoy++){
         const double* __restrict__ in = traces[itoy].data();
         std::vector<double> out(n_ns, 0.0);
         double* __restrict__ out_ptr = out.data();
-        for(int it = 1; it < total_ns; it++){
-          const double val = in[it - 1];
-          if(val == 0.0) continue;
-          const int jt_start = (it > n_ns_buffer) ? it : (n_ns_buffer + 1);
-          const int jt_end   = std::min(total_ns, it + kl);
-          for(int jt = jt_start; jt < jt_end; jt++){
-            out_ptr[jt - n_ns_buffer] += val * k_ptr[jt - it];
-          }
+        if(shaper_mode == 0){
+          ApplyIIR_CRRC1(in, total_ns, n_ns_buffer, tau_APV, 1.0, out_ptr);
+        } else if(shaper_mode == 1){
+          ApplyIIR_TigerE(in, total_ns, n_ns_buffer, 1.0 / gain_TIGER, out_ptr);
+        } else if(shaper_mode == 2){
+          ApplyIIR_TigerT(in, total_ns, n_ns_buffer, 1.0 / gain_TIGER, out_ptr);
+        } else if(shaper_mode == 3){
+          ApplyIIR_CRRC1(in, total_ns, n_ns_buffer, tau_TORA, 1.0, out_ptr);
+        } else if(shaper_mode == 4){
+          ApplyIIR_CRRC3(in, total_ns, n_ns_buffer, tau_TORA, 1.0, out_ptr);
         }
         uint64_t cnt = 0;
         double mean = 0.0;
@@ -935,19 +1010,20 @@ namespace PARSIFAL2{
         mc_white_meas   = mc_white_req * (1.0 + 0.01 * mc_rel_diff_pct);
       } else {
         from_cache = false;
+        const int main_mode = (elec == 0) ? 0 : (elec == 1) ? 1 : (order == 3 ? 4 : 3);
         if(!fft_active){
           slope_used = slope_analytical;
           slope_aux  = slope_aux_analytical;
-          mc_white_meas = run_toy_mc_std(h_unit, klen, mc_white_req / slope_used, 987654u, kNoiseToyTraces);
+          mc_white_meas = run_toy_mc_std(main_mode, mc_white_req / slope_used, 987654u, kNoiseToyTraces);
           mc_rel_diff_pct = 100.0 * (mc_white_meas - mc_white_req) / mc_white_req;
         } else {
-          const double slope_mc = run_toy_mc_std(h_unit, klen, 1.0, 987654u, kNoiseToyTraces);
+          const double slope_mc = run_toy_mc_std(main_mode, 1.0, 987654u, kNoiseToyTraces);
           slope_used = (slope_mc > 0.0) ? slope_mc : slope_analytical;
           if(!h_aux.empty()){
-            const double slope_aux_mc = run_toy_mc_std(h_aux, klen_aux, 1.0, 987654u, kNoiseToyTraces);
+            const double slope_aux_mc = run_toy_mc_std(2, 1.0, 987654u, kNoiseToyTraces);
             slope_aux = (slope_aux_mc > 0.0) ? slope_aux_mc : slope_aux_analytical;
           }
-          mc_white_meas = run_toy_mc_std(h_unit, klen, mc_white_req / slope_used, 1987654u, kNoiseToyTraces / 2);
+          mc_white_meas = run_toy_mc_std(main_mode, mc_white_req / slope_used, 1987654u, kNoiseToyTraces / 2);
           mc_rel_diff_pct = 100.0 * (mc_white_meas - mc_white_req) / mc_white_req;
         }
 
@@ -1309,45 +1385,6 @@ namespace PARSIFAL2{
     const int total_ns = n_ns + n_ns_buffer;
     const int elec = Get_Electronics();
 
-    // Helper to find effective truncated kernel length where tail drops below 1e-6 of peak
-    auto compute_klen = [&](const std::vector<double>& k) {
-      double k_max = 0.0;
-      for(double v : k) k_max = std::max(k_max, std::fabs(v));
-      if(k_max == 0.0) return 0;
-      const double eps = 1e-6 * k_max;
-      int last = 0;
-      for(int dt = 0; dt < static_cast<int>(k.size()); dt++){
-        if(std::fabs(k[dt]) > eps) last = dt;
-      }
-      return last + 1;
-    };
-
-    // Precompute shaper impulse-response lookup tables once per call
-    std::vector<double> kernel_0;
-    std::vector<double> kernel_1;
-    int klen_0 = 0;
-    int klen_1 = 0;
-    if(elec == 0){
-      kernel_0.resize(total_ns);
-      for(int dt = 0; dt < total_ns; dt++) kernel_0[dt] = APV_shaper(dt);
-      klen_0 = compute_klen(kernel_0);
-    } else if(elec == 1){
-      kernel_0.resize(total_ns);
-      kernel_1.resize(total_ns);
-      for(int dt = 0; dt < total_ns; dt++){
-        kernel_0[dt] = T_branch(dt);
-        kernel_1[dt] = E_branch(dt);
-      }
-      klen_0 = compute_klen(kernel_0);
-      klen_1 = compute_klen(kernel_1);
-    } else if(elec == 2){
-      kernel_0.resize(total_ns);
-      for(int dt = 0; dt < total_ns; dt++){
-        kernel_0[dt] = (TORA_shaper_order == 3) ? TORA_shaper_3ord(dt) : TORA_shaper(dt);
-      }
-      klen_0 = compute_klen(kernel_0);
-    }
-
     // Common per-event APV25 40 MHz clock phase in [0, 25) ns (shared across all strips in the event)
     const double apv_clock_phase = (elec == 0) ? r->Uniform(0.0, timestep_APV) : 0.0;
 
@@ -1369,19 +1406,11 @@ namespace PARSIFAL2{
       // Skip channels with zero signal
       if(ch->Get_Histo_cur_buffer_FFT()->GetMaximum() == 0) continue;
 
-      // Time-domain convolution with truncated precomputed kernels and __restrict__ pointers for SIMD
+      // Exact O(N) IIR shaper filtering (mathematically identical to time-domain convolution)
+      const double* __restrict__ x_in = cur_buf_fft + 1;
       if(elec == 0){
         double* __restrict__ out_apv = ch->Get_Histo_int_apv()->GetArray();
-        const double* __restrict__ k_apv = kernel_0.data();
-        for(int it = 1; it < total_ns; it++) {
-          const double val = cur_buf_fft[it];
-          if(val == 0.0) continue;
-          const int jt_start = (it > n_ns_buffer) ? it : (n_ns_buffer + 1);
-          const int jt_end   = std::min(total_ns, it + klen_0);
-          for(int jt = jt_start; jt < jt_end; jt++) {
-            out_apv[jt - n_ns_buffer] += val * k_apv[jt - it];
-          }
-        }
+        ApplyIIR_CRRC1(x_in, total_ns, n_ns_buffer, tau_APV, 1.0, out_apv);
         // Discretize APV signal in 25 ns time bins using the common per-event clock phase
         Waveform* h_int_apv = ch->Get_Histo_int_apv();
         Waveform* h_apv     = ch->Get_Histo_apv();
@@ -1394,32 +1423,13 @@ namespace PARSIFAL2{
       } else if(elec == 1){
         double* __restrict__ out_tigT = ch->Get_Histo_tiger_T()->GetArray();
         double* __restrict__ out_tigE = ch->Get_Histo_tiger_E()->GetArray();
-        const double* __restrict__ k_tigT = kernel_0.data();
-        const double* __restrict__ k_tigE = kernel_1.data();
-        const int klen_max = std::max(klen_0, klen_1);
-        for(int it = 1; it < total_ns; it++) {
-          const double val = cur_buf_fft[it];
-          if(val == 0.0) continue;
-          const int jt_start = (it > n_ns_buffer) ? it : (n_ns_buffer + 1);
-          const int jt_end   = std::min(total_ns, it + klen_max);
-          for(int jt = jt_start; jt < jt_end; jt++) {
-            const int out_idx = jt - n_ns_buffer;
-            const int dt = jt - it;
-            out_tigT[out_idx] += val * k_tigT[dt];
-            out_tigE[out_idx] += val * k_tigE[dt];
-          }
-        }
+        ApplyIIR_TigerET(x_in, total_ns, n_ns_buffer, out_tigT, out_tigE);
       } else if(elec == 2){
         double* __restrict__ out_tora = ch->Get_Histo_int_tora()->GetArray();
-        const double* __restrict__ k_tora = kernel_0.data();
-        for(int it = 1; it < total_ns; it++) {
-          const double val = cur_buf_fft[it];
-          if(val == 0.0) continue;
-          const int jt_start = (it > n_ns_buffer) ? it : (n_ns_buffer + 1);
-          const int jt_end   = std::min(total_ns, it + klen_0);
-          for(int jt = jt_start; jt < jt_end; jt++) {
-            out_tora[jt - n_ns_buffer] += val * k_tora[jt - it];
-          }
+        if(TORA_shaper_order == 3){
+          ApplyIIR_CRRC3(x_in, total_ns, n_ns_buffer, tau_TORA, gain_TORA, out_tora);
+        } else {
+          ApplyIIR_CRRC1(x_in, total_ns, n_ns_buffer, tau_TORA, gain_TORA, out_tora);
         }
       }
     }

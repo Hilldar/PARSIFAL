@@ -144,9 +144,23 @@ namespace PARSIFAL2{
     if(skip_resistive) {
       #pragma omp parallel for
       for(int ich = 0; ich < n_ch; ich++){
-        for(int it = 1; it <= n_ns; it++) {
-          double raw_charge = readout->Get_Channel(ich)->Get_Histo_raw()->GetBinContent(it);
-          readout->Get_Channel(ich)->Get_Histo_cur_buffer()->AddBinContent(it + n_ns_buffer, raw_charge);
+        ElectronicChannel* ch = readout->Get_Channel(ich);
+        Waveform* h_raw = ch->Get_Histo_raw();
+        if(h_raw->GetMaximum() == 0) continue;
+        const double* __restrict__ raw_arr = h_raw->GetArray();
+        double* __restrict__ cur_buf_arr = ch->Get_Histo_cur_buffer()->GetArray();
+        const int ch_type = ch->Get_Type();
+        if(!NO_Ion_Tail && (ch_type == Xview || ch_type == Yview)){
+          std::vector<double> tmp(n_ns + 1, 0.0);
+          for(int it = 1; it <= n_ns; it++) tmp[it] = raw_arr[it];
+          readout->Apply_Ion_Tail(tmp.data(), n_ns);
+          for(int it = 1; it <= n_ns; it++){
+            cur_buf_arr[it + n_ns_buffer] += tmp[it];
+          }
+        } else {
+          for(int it = 1; it <= n_ns; it++) {
+            cur_buf_arr[it + n_ns_buffer] += raw_arr[it];
+          }
         }
       }
     }
@@ -234,13 +248,18 @@ namespace PARSIFAL2{
           }
         }
       }
-      // Fill resistive current waveform
+      // Apply commuted O(N) ion-tail filter and fill resistive current waveform
       #pragma omp parallel for
       for(int ich = 0; ich < n_ch; ich++){
-        Waveform* h_res = readout->Get_Channel(ich)->Get_Histo_res();
+        ElectronicChannel* ch = readout->Get_Channel(ich);
+        Waveform* h_res = ch->Get_Histo_res();
         if(h_res->GetMaximum() == 0) continue;
-        const double* __restrict__ res_arr = h_res->GetArray();
-        double* __restrict__ cur_buf_arr = readout->Get_Channel(ich)->Get_Histo_cur_buffer()->GetArray();
+        double* __restrict__ res_arr = h_res->GetArray();
+        const int ch_type = ch->Get_Type();
+        if(!NO_Ion_Tail && (ch_type == Xview || ch_type == Yview)){
+          readout->Apply_Ion_Tail(res_arr, n_ns);
+        }
+        double* __restrict__ cur_buf_arr = ch->Get_Histo_cur_buffer()->GetArray();
         for(int it = 1; it <= n_ns; it++) {
           cur_buf_arr[it + n_ns_buffer] += res_arr[it] - res_arr[it - 1];
         }
