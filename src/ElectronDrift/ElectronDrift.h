@@ -43,8 +43,10 @@ namespace PARSIFAL2{
 	  double    TemporalShiftDrift[2];        //ns
 	  double    TemporalShiftTrans;           //ns
           double    TemporalShiftInduc;           //ns
-	  double    SpatialDiffusionDrift[4];     //mm
-	  double    TemporalDiffusionDrift[4];    //ns
+	  double    SpatialDiffusionDrift[4];     // cm (Setup 0 cubic); Setup 1 uses Fick's law below
+	  double    TemporalDiffusionDrift[4];    // ns (Setup 0 cubic); Setup 1 uses Fick's law below
+	  double    SpatialDiffusionFick[2];      // [0]=sigma0 [cm], [1]=D_T [cm/sqrt(cm)] for Setup 1
+	  double    TemporalDiffusionFick[2];     // [0]=sigma0 [ns], [1]=D_L_t [ns/sqrt(cm)] for Setup 1
 	  double    SpatialDiffusionTrans;        //mm
 	  double    SpatialDiffusionInduc;        //mm
 	  double    TemporalDiffusionTrans;       //ns

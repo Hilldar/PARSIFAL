@@ -141,9 +141,14 @@ namespace PARSIFAL2{
       saturation_apv(saturation_APV), saturation_tiger(saturation_TIGER),
       saturation_tora(saturation_TORA), gain_TORA(12.7)
     {
-      // Per-channel APV saturation dispersion
-      TRandom3 r(ich);
-      Set_Saturation_APV(r.Gaus(saturation_APV, sigma_saturation_APV));
+      // Per-channel fixed saturation dispersion (deterministic non-zero seed for all channels including ich==0)
+      const UInt_t ch_seed = SEED
+          ? (static_cast<UInt_t>(SEED) + 700u + static_cast<UInt_t>(tipo) * 1000u + static_cast<UInt_t>(ich) + 1u)
+          : (static_cast<UInt_t>(tipo) * 1000u + static_cast<UInt_t>(ich) + 1u);
+      TRandom3 r_ch(ch_seed);
+      Set_Saturation_APV(r_ch.Gaus(saturation_APV, sigma_saturation_APV));
+      Set_Saturation_TIGER(r_ch.Gaus(saturation_TIGER, sigma_saturation_TIGER));
+      Set_Saturation_TORA(r_ch.Gaus(saturation_TORA, sigma_saturation_TORA));
     };
 
     ~ElectronicChannel() = default;
@@ -220,7 +225,16 @@ namespace PARSIFAL2{
     void      Set_Gain_TORA     (double io) {gain_TORA=io;};
 
     void      ResetNelectrons   ()          {n_electrons=0;};
-    void      Reset             ()          {Reset_Time(); Set_Charge(0); Set_Time(0); Set_dTime(0); Set_AboveThr(false); Set_AboveThr_E(false); Set_AboveThr_T(false); Set_NoiseOnlyHit(false);};
+    void      Reset             () {
+      Reset_Time();
+      Set_Charge(0); Set_Time(0); Set_dTime(0);
+      Set_t_thr_E(0); Set_t_Q_E(0);
+      Set_t_rising_raw(0); Set_t_rising_E(0); Set_t_rising_T(0);
+      Set_t_falling_raw(0); Set_t_falling_E(0); Set_t_falling_T(0);
+      ResetNelectrons();
+      Set_AboveThr(false); Set_AboveThr_E(false); Set_AboveThr_T(false);
+      Set_NoiseOnlyHit(false);
+    };
     void      Reset_Time        () {
       h_time_raw.Reset();
       if(sub_active_mask != 0u){

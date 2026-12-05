@@ -1034,7 +1034,9 @@ namespace PARSIFAL2{
     std::vector<ChNoiseStats> per_ch(n_ch);
 
     const double inv_gain = (elec == 0) ? 1.0 : ((elec == 1) ? (1.0 / gain_TIGER) : (1.0 / static_cast<double>(gain_TORA)));
-    const double thr_main = (elec == 0) ? threshold_fC : ((elec == 1) ? static_cast<double>(thrE_TIGER) : static_cast<double>(thrRise_TORA));
+    const double thr_main = (elec == 0) ? threshold_fC
+                          : ((elec == 1) ? static_cast<double>(thrE_TIGER)
+                                         : std::max(static_cast<double>(thrRise_TORA), static_cast<double>(thrTrail_TORA)));
     const double thr_aux  = (elec == 1) ? static_cast<double>(thrT_TIGER) : 0.0;
 
     #pragma omp parallel for
@@ -1346,6 +1348,9 @@ namespace PARSIFAL2{
       klen_0 = compute_klen(kernel_0);
     }
 
+    // Common per-event APV25 40 MHz clock phase in [0, 25) ns (shared across all strips in the event)
+    const double apv_clock_phase = (elec == 0) ? r->Uniform(0.0, timestep_APV) : 0.0;
+
     const size_t n_ch = channel.size();
     #pragma omp parallel for
     for(size_t ich = 0; ich < n_ch; ich++){
@@ -1377,12 +1382,11 @@ namespace PARSIFAL2{
             out_apv[jt - n_ns_buffer] += val * k_apv[jt - it];
           }
         }
-        // Discretize APV signal in 25 ns time bins
-        double jitter = 0;
+        // Discretize APV signal in 25 ns time bins using the common per-event clock phase
         Waveform* h_int_apv = ch->Get_Histo_int_apv();
         Waveform* h_apv     = ch->Get_Histo_apv();
         for(int iapv = 0; iapv < timebin_APV; iapv++) {
-          double t = jitter + iapv * timestep_APV;
+          double t = apv_clock_phase + iapv * timestep_APV;
           int timebin = h_int_apv->FindBin(t);
           double qmeas = h_int_apv->GetBinContent(timebin) * fC_to_ADC;
           h_apv->AddBinContent(iapv + 1, qmeas);
@@ -1639,18 +1643,15 @@ namespace PARSIFAL2{
   }
   
   double Readout::Get_Charge_APV(ElectronicChannel *ch){
-    //Saturation
-    double q_peak = 0;
+    // Fixed per-channel APV25 saturation ceiling
     if(ch->Get_Histo_apv()->GetMaximumBin()==1) {
       return 0;
     }
-    q_peak = ch->Get_Histo_apv()->GetMaximum(); // ADC
-    if(q_peak > ch->Get_Saturation_APV() && !NO_Saturation) {
-      //Change the saturation level for each channel and each run
-      ch->Set_Saturation_APV(r->Gaus(saturation_APV,sigma_saturation_APV));
-      q_peak  = ch->Get_Saturation_APV();
+    const double q_sat = ch->Get_Saturation_APV();
+    double q_peak = ch->Get_Histo_apv()->GetMaximum(); // ADC
+    if(q_peak > q_sat && !NO_Saturation) {
       for(int ibin=1; ibin<=timebin_APV; ibin++) {
-	      if(ch->Get_Histo_apv()->GetBinContent(ibin) > ch->Get_Saturation_APV()) ch->Get_Histo_apv()->SetBinContent(ibin, q_peak);
+        if(ch->Get_Histo_apv()->GetBinContent(ibin) > q_sat) ch->Get_Histo_apv()->SetBinContent(ibin, q_sat);
       }
     }
     return (ch->Get_Histo_apv()->GetBinContent(ch->Get_Histo_apv()->GetMaximumBin())/fC_to_ADC);
@@ -1662,63 +1663,48 @@ namespace PARSIFAL2{
   }
   
   double Readout::Get_dTime_APV(ElectronicChannel *ch){
-    //Measure_Time_APV(ch); --> already measured in the functuon Get_Time_APV
+    //Measure_Time_APV(ch); --> already measured in the function Get_Time_APV
     return Get_dTime(); 
  }
 
   void Readout::Measure_Time_APV(ElectronicChannel *ch){
     Waveform *h_time = ch->Get_Histo_apv();
-    if(h_time->GetMaximumBin()==1 || h_time->GetMaximumBin()==0 || h_time->GetBinContent(h_time->GetMaximumBin())<=1) {
+    const int maxbin = h_time->GetMaximumBin();
+    if(maxbin <= 1 || h_time->GetBinContent(maxbin) <= 1) {
       Set_Time(-1);
       Set_dTime(-1);
       return;
     }
-    double minbin = 0;
-    double maxbin    = h_time->GetMaximumBin();
-    double QMaxHisto = h_time->GetBinContent(h_time->GetMaximumBin());
-    for(int ibin = maxbin; ibin > 1; ibin--){
+    const double QMaxHisto = h_time->GetBinContent(maxbin);
+    int minbin = 1;
+    for(int ibin = maxbin; ibin >= 1; ibin--){
       if(h_time->GetBinContent(ibin) < 0.1 * QMaxHisto) {
         minbin = ibin;
         break;
       }
     }
-    double startvalues[5] = {0};
-    double fitlimup[5]    = {0};
-    double fitlimlow[5]   = {0};
-    double meanfirstbin = (h_time->GetBinContent(minbin-1) + h_time->GetBinContent(minbin-2) + h_time->GetBinContent(minbin-3))/3.;
-    double sigma_MFB = TMath::Sqrt( ( pow(h_time->GetBinContent(minbin-1) - meanfirstbin, 2) + pow(h_time->GetBinContent(minbin-2) - meanfirstbin,2) + pow(h_time->GetBinContent(minbin-3)- meanfirstbin,2)) / 3);
-    if(sigma_MFB < TMath::Abs(meanfirstbin)) sigma_MFB = TMath::Abs(meanfirstbin);
-    startvalues[0] = meanfirstbin;
-    startvalues[1] = QMaxHisto;
-    startvalues[2] = 0.5* (minbin + maxbin) * timestep_APV;
-    startvalues[3] = 0.5*timestep_APV;
-    // Parameter limits
-    fitlimlow[0] = startvalues[0] - 5 * sigma_MFB;
-    fitlimlow[1] = startvalues[1] - 0.3 * startvalues[1];
-    fitlimlow[2] = minbin * timestep_APV;
-    fitlimlow[3] = 0.1*timestep_APV;
-    fitlimup[0] = startvalues[0] + 5 * sigma_MFB;
-    fitlimup[1] = startvalues[1] + 0.1 * startvalues[1];
-    fitlimup[2] = maxbin * timestep_APV;
-    fitlimup[3] = 0.9*timestep_APV;
-    // Update for uRWELL / uRTube
-    startvalues[0]  =    0;
-    fitlimlow[0]    = -0.1;
-    fitlimup[0]     =  0.1;
-    // Fermi-Dirac fit on temporary detached 27-bin TH1D
-    double minFD = (minbin - 20) * timestep_APV;
-    double maxFD = (maxbin +  3) * timestep_APV;
+    // Bin centers: bin k (1-based) spans [(k-1)*25, k*25] ns with center (k-0.5)*25 ns
+    const double t_min = (minbin - 0.5) * timestep_APV;
+    const double t_max = (maxbin - 0.5) * timestep_APV;
+    const double start_p2 = 0.5 * (t_min + t_max);
+    const double low_p2   = std::max(0.0, (minbin - 1.0) * timestep_APV);
+    const double up_p2    = maxbin * timestep_APV;
+
+    // Fit Fermi-Dirac rising edge up to the peak bin (avoiding the falling edge)
+    const double minFD = std::max(0.0, (minbin - 20.0) * timestep_APV);
+    const double maxFD = (maxbin + 0.5) * timestep_APV;
     TH1D h_fit = h_time->ToTH1D("h_apv_fit", "h_apv_fit");
     TF1 f_FD("f_FD", "[0] + [1]/(1+TMath::Exp(-(x - [2])/[3]))", minFD, maxFD);
-    f_FD.SetParameters(startvalues[0], startvalues[1], startvalues[2], startvalues[3]);
-    f_FD.SetParLimits(0, fitlimlow[0], fitlimup[0]);
-    f_FD.SetParLimits(1, fitlimlow[1], fitlimup[1]);
-    f_FD.SetParLimits(2, fitlimlow[2], fitlimup[2]);
-    f_FD.SetParLimits(3, fitlimlow[3], fitlimup[3]);
+    f_FD.SetParameters(0.0, QMaxHisto, start_p2, 0.5 * timestep_APV);
+    f_FD.SetParLimits(0, -0.1, 0.1);
+    f_FD.SetParLimits(1, 0.7 * QMaxHisto, 1.1 * QMaxHisto);
+    f_FD.SetParLimits(2, low_p2, up_p2);
+    f_FD.SetParLimits(3, 0.1 * timestep_APV, 0.9 * timestep_APV);
     if(QMaxHisto > 0){
-      h_fit.Fit(&f_FD, "QWRBMN0");
+      h_fit.Fit(&f_FD, "QWRBN0");
     }
-    double tFD  = r->Gaus(f_FD.GetParameter(2), 7.12);
+    // Event-common 40 MHz clock phase is already applied in Integration(); do not add per-strip jitter
+    double tFD  = f_FD.GetParameter(2);
     double dtFD = f_FD.GetParError(2);
     Set_Time(tFD);
     Set_dTime(dtFD);
@@ -1727,7 +1713,7 @@ namespace PARSIFAL2{
 
   double Readout::Get_Charge_TIGER(ElectronicChannel *ch){
     Waveform *h_time = ch->Get_Histo_tiger_E();
-    double maxbin    = h_time->GetNbinsX();
+    const int maxbin = h_time->GetNbinsX();
     float time_thr = -999; // leading edge
     float time_falling = -999; // falling edge
     ch->Set_AboveThr_E(false);
@@ -1738,7 +1724,7 @@ namespace PARSIFAL2{
       }
     }
     if(time_thr > 0){
-      for(int i = time_thr; i < maxbin; i++) {
+      for(int i = static_cast<int>(time_thr); i < maxbin; i++) {
         if(i == maxbin - 1) time_falling = 2 * maxbin;
         if(h_time->GetBinContent(i) < thrE_TIGER) {
           time_falling = i - 1;
@@ -1749,12 +1735,11 @@ namespace PARSIFAL2{
     ch->Set_t_thr_E(time_thr);
     ch->Set_t_rising_E(time_thr);
     ch->Set_t_falling_E(time_falling);
-    //Saturation
-    ch->Set_Saturation_TIGER(r->Gaus(saturation_TIGER,sigma_saturation_TIGER));
-    float q_peak  = ch->Get_Saturation_TIGER();
+    // Fixed per-channel TIGER saturation ceiling (compare against q_peak, not nominal saturation_TIGER)
+    const float q_peak = ch->Get_Saturation_TIGER();
     if(!NO_Saturation){
-      for(int i=1;i<maxbin;i++) {
-	      if(h_time->GetBinContent(i)>saturation_TIGER) h_time->SetBinContent(i,q_peak);
+      for(int i = 1; i <= maxbin; i++) {
+        if(h_time->GetBinContent(i) > q_peak) h_time->SetBinContent(i, q_peak);
       }
     }
     time_thr = ((int)(time_thr/timestep_TIGER))*timestep_TIGER;
@@ -1770,20 +1755,19 @@ namespace PARSIFAL2{
 
   double Readout::Get_Time_TIGER(ElectronicChannel *ch){
     Waveform *h_time = ch->Get_Histo_tiger_T();
-    double maxbin    = h_time->GetNbinsX();
-    float time_thr      = -1;  // leading edge
+    const int maxbin = h_time->GetNbinsX();
+    int   bin_thr       = -1;   // leading edge bin (1 ns step)
     float time_falling  = -999; // falling edge
-    float efine_time_thr=0;
     ch->Set_AboveThr_T(false);
     for(int i=1;i<maxbin-1;i++) {
       if(h_time->GetBinContent(i)>thrT_TIGER) {
-        time_thr = i;
+        bin_thr = i;
         ch->Set_AboveThr_T(true);
         break;
       }
     }
-    if(time_thr > 0){
-      for(int i = time_thr + 1; i < maxbin; i++) {
+    if(bin_thr > 0){
+      for(int i = bin_thr + 1; i < maxbin; i++) {
         if(i == maxbin - 1) time_falling = 2 * maxbin;
         if(h_time->GetBinContent(i) < thrT_TIGER) {
           time_falling = i - 1;
@@ -1791,25 +1775,33 @@ namespace PARSIFAL2{
         }
       }
     }
-    ch->Set_t_rising_T(time_thr);
+    ch->Set_t_rising_T(bin_thr);
     ch->Set_t_falling_T(time_falling);
-    if(enable_tfine_tiger && time_thr > 1){
-      double denom = h_time->GetBinContent(time_thr) - h_time->GetBinContent(time_thr - 1);
-      if(denom != 0){
-        efine_time_thr = 1. - (thrT_TIGER - h_time->GetBinContent(time_thr - 1)) / denom;
-      }
-    }
-    //Saturation
-    float q_peak  = ch->Get_Saturation_TIGER();
+    // Fixed per-channel TIGER saturation ceiling (compare against q_peak)
+    const float q_peak = ch->Get_Saturation_TIGER();
     if(!NO_Saturation){
-      for(int i=1;i<maxbin;i++) {
-        if(h_time->GetBinContent(i)>saturation_TIGER) h_time->SetBinContent(i,q_peak);
+      for(int i = 1; i <= maxbin; i++) {
+        if(h_time->GetBinContent(i) > q_peak) h_time->SetBinContent(i, q_peak);
       }
     }
-    if(time_thr<0) return time_thr;
-    //digitize the time in timestep 6.25ns
-    time_thr = ((int)(1+time_thr/timestep_TIGER))*timestep_TIGER - efine_time_thr*timestep_TIGER;
-    return time_thr;
+    if(bin_thr < 0) return -1.0;
+    if(enable_tfine_tiger && bin_thr > 1){
+      // Linear sub-ns interpolation on the 1 ns waveform grid, quantized to TIGER's 50 ps fine TDC
+      const double v_prev = h_time->GetBinContent(bin_thr - 1);
+      const double v_curr = h_time->GetBinContent(bin_thr);
+      const double denom  = v_curr - v_prev;
+      double frac = 0.0;
+      if(denom > 0.0){
+        frac = (thrT_TIGER - v_prev) / denom;
+        if(frac < 0.0) frac = 0.0;
+        if(frac > 1.0) frac = 1.0;
+      }
+      const double t_exact = (bin_thr - 1.0) + frac;
+      constexpr double tfine_lsb_ns = 0.05; // 50 ps TIGER fine TDC LSB
+      return std::round(t_exact / tfine_lsb_ns) * tfine_lsb_ns;
+    }
+    // Coarse-only digitization in 6.25 ns TIGER clock steps
+    return std::floor(bin_thr / timestep_TIGER) * timestep_TIGER;
   }
 
   double Readout::Get_dTime_TIGER(ElectronicChannel *ch){
@@ -1818,7 +1810,7 @@ namespace PARSIFAL2{
 
   double Readout::Get_Charge_TORA(ElectronicChannel *ch){
     Waveform *h_time = ch->Get_Histo_int_tora();
-    int maxbin       = h_time->GetNbinsX();
+    const int maxbin = h_time->GetNbinsX();
     float time_thr     = -999; // leading edge
     float time_falling = -999; // falling edge
     ch->Set_AboveThr_E(false);
@@ -1831,35 +1823,37 @@ namespace PARSIFAL2{
     ch->Set_t_thr_E(time_thr);
     ch->Set_t_rising_E(time_thr);
 
-    // Saturation: clip waveform at per-event smeared threshold q_peak and advance peak index to plateau end
-    ch->Set_Saturation_TORA(r->Gaus(saturation_TORA, sigma_saturation_TORA));
-    float q_peak = ch->Get_Saturation_TORA();
+    // Fixed per-channel TORA saturation ceiling; advance peak index to plateau end
+    const float q_peak = ch->Get_Saturation_TORA();
     int timestamp_at_peak = h_time->GetMaximumBin();
     if(!NO_Saturation){
-      for(int i = 1; i < maxbin; i++) {
+      for(int i = 1; i <= maxbin; i++) {
         if(h_time->GetBinContent(i) > q_peak) {
           h_time->SetBinContent(i, q_peak);
           timestamp_at_peak = i;
         }
       }
     }
-    if(time_thr >= 0) {
-      time_thr = static_cast<int>(time_thr / timestep_TORA) * timestep_TORA;
+    if(time_thr < 0 || gain_TORA <= 0) {
+      ch->Set_t_falling_E(time_falling);
+      return -1;
     }
+    time_thr = static_cast<int>(time_thr / timestep_TORA) * timestep_TORA;
     float time_peak = static_cast<int>(timestamp_at_peak / timestep_TORA) * timestep_TORA;
 
-    // Falling edge search starting from the signal peak (or end of saturation plateau)
-    for(int i = timestamp_at_peak; i < maxbin; i++) {
-      if(i == maxbin - 1) time_falling = 2 * maxbin;
+    // Falling edge search starting from the signal peak (or end of saturation plateau);
+    // if the slow tail stays above thrTrail_TORA until the end of the window, clamp to maxbin
+    // instead of discarding a valid high-charge signal hit.
+    time_falling = static_cast<float>(maxbin);
+    for(int i = timestamp_at_peak; i <= maxbin; i++) {
       if(h_time->GetBinContent(i) < thrTrail_TORA) {
-        time_falling = i - 1;
+        time_falling = static_cast<float>(i - 1);
         break;
       }
     }
     ch->Set_t_falling_E(time_falling);
 
-    if(time_thr < 0 || time_peak >= maxbin || time_falling < 0 || time_falling >= maxbin) return -1;
-    if(gain_TORA <= 0) return -1;
+    if(time_peak >= maxbin) return -1;
 
     float charge = h_time->GetBinContent(h_time->GetMaximumBin()) / gain_TORA;
     if(charge <= thrTrail_TORA / gain_TORA) return -1;
@@ -1871,45 +1865,40 @@ namespace PARSIFAL2{
 
   double Readout::Get_Time_TORA(ElectronicChannel *ch){
     Waveform *h_time = ch->Get_Histo_int_tora();
-    double maxbin    = h_time->GetNbinsX();
+    const int maxbin = h_time->GetNbinsX();
     float time_thr      = -1;  // leading edge
     float time_falling  = -999; // falling edge
-    float efine_time_thr=0;
     ch->Set_AboveThr_T(false);
-    for(int i=1;i<maxbin-1;i++) {
-      if(h_time->GetBinContent(i)>thrRise_TORA) {
+    for(int i = 1; i < maxbin - 1; i++) {
+      if(h_time->GetBinContent(i) > thrRise_TORA) {
         time_thr = i;
         ch->Set_AboveThr_T(true);
         break;
       }
     }
-    for(int i=h_time->GetMaximumBin();i<maxbin;i++) {
-      if(i==maxbin-1) time_falling=2*maxbin;
-      if(h_time->GetBinContent(i)<thrTrail_TORA) {
-        time_falling = i-1;
-	      break;
+    if(time_thr > 0){
+      // Advance peak_bin to the end of any saturation plateau before searching the falling edge
+      int peak_bin = h_time->GetMaximumBin();
+      const double peak_val = h_time->GetBinContent(peak_bin);
+      while(peak_bin < maxbin && h_time->GetBinContent(peak_bin + 1) >= peak_val) {
+        peak_bin++;
+      }
+      if(peak_val > thrTrail_TORA) {
+        time_falling = static_cast<float>(maxbin);
+        for(int i = peak_bin; i <= maxbin; i++) {
+          if(h_time->GetBinContent(i) < thrTrail_TORA) {
+            time_falling = static_cast<float>(i - 1);
+            break;
+          }
+        }
       }
     }
     ch->Set_t_rising_T(time_thr);
     ch->Set_t_falling_T(time_falling);
 
-    // TFine
-    // if(enable_tfine_tiger){
-    //   if(time_thr!=0){
-	  //     efine_time_thr = 1 - (thrRise_TORA-h_time->GetBinContent(time_thr-1))/(h_time->GetBinContent(time_thr)-h_time->GetBinContent(time_thr-1));
-    //   }
-    // }
-
-    // Saturation
-    // float q_peak  = ch->Get_Saturation_TORA();
-    // if(!NO_Saturation){
-    //   for(int i=1;i<maxbin;i++) {
-    //     if(h_time->GetBinContent(i)>saturation_TORA) h_time->SetBinContent(i,q_peak);
-    //   }
-    // }
-    if(time_thr<0 || time_falling<0) return time_thr;
+    if(time_thr < 0 || time_falling < 0) return -1;
     // Digitize time in TORA timestep (5 ns)
-    time_thr = ((int)(1+time_thr/timestep_TORA))*timestep_TORA - efine_time_thr*timestep_TORA;
+    time_thr = (static_cast<int>(1 + time_thr / timestep_TORA)) * timestep_TORA;
     return time_thr;
   }
 

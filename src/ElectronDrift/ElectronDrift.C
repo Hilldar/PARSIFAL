@@ -1,4 +1,6 @@
 #include "ElectronDrift/ElectronDrift.h"
+#include <algorithm>
+#include <stdexcept>
 using namespace std;
 namespace PARSIFAL2{
   ElectronDrift::ElectronDrift(int setup, bool MagField, Geometry* geo):
@@ -61,28 +63,41 @@ namespace PARSIFAL2{
       TemporalDiffusionInducMagField = 1.933;       // OK // sigma induction
     }
     else if(Get_Setup()==1){
-      // no mag field -----------                                                                                                                                                                               // >>> spatial shift                                                                                                                                                                                
-      SpatialShiftDrift[0] = 0.; // OK // shift drift 
-      SpatialShiftDrift[1] = 0.; // OK // shift drift
-      SpatialShiftTrans = 0.; // OK // shift transfer
-      SpatialShiftInduc = 0.; // OK // shift induction 
-      SpatialDiffusionDrift[0] = 0.000452964;    // OK // sigma drift
-      SpatialDiffusionDrift[1] = 0.0400226;   // OK // sigma drift                                                                                                                                       
-      SpatialDiffusionDrift[2] = -0.0878887;     // OK // sigma drift
-      SpatialDiffusionDrift[3] = 0.0775006;    // OK // sigma drift
-      SpatialDiffusionTrans = 0;  // OK // sigma transfer 
-      SpatialDiffusionInduc = 0;  // OK // sigma induction
+      if(Get_MagneticField()){
+        throw std::runtime_error(
+          "ElectronDrift: Magnetic field (--bfield 1) is not implemented for Setup == 1 (u-RWELL). "
+          "Magboltz B-field drift/diffusion tables are not yet populated for Ar/CO2/CF4 (45:15:40).");
+      }
+      // no mag field -----------
+      // >>> spatial shift
+      SpatialShiftDrift[0] = 0.; // shift drift
+      SpatialShiftDrift[1] = 0.; // shift drift
+      SpatialShiftTrans = 0.; // shift transfer
+      SpatialShiftInduc = 0.; // shift induction
+      // Fick's law sigma(z) = sqrt(sigma0^2 + D^2 * z), fitted to [0, 0.6] cm Magboltz tables
+      // to avoid cubic divergence for Drift_Gap > 6 mm (e.g. 10 mm).
+      SpatialDiffusionFick[0] = 0.000234;  // sigma0 [cm] (2.34 um)
+      SpatialDiffusionFick[1] = 0.011846;  // D_T [cm/sqrt(cm)] (118.5 um/sqrt(cm))
+      SpatialDiffusionDrift[0] = 0.;
+      SpatialDiffusionDrift[1] = 0.;
+      SpatialDiffusionDrift[2] = 0.;
+      SpatialDiffusionDrift[3] = 0.;
+      SpatialDiffusionTrans = 0;  // sigma transfer
+      SpatialDiffusionInduc = 0;  // sigma induction
       // >>> temporal shift
       TemporalShiftDrift[0] = 120;  // shift drift
       TemporalShiftDrift[1] = Get_Effective_Drift_Time_Slope();   // shift drift [ns/cm]
       TemporalShiftTrans = 0;       // shift transfer
       TemporalShiftInduc = 0;       // shift induction
-      TemporalDiffusionDrift[0] = 2.57168;  // sigma drift (summed in quadrature)
-      TemporalDiffusionDrift[1] = 19.0958;
-      TemporalDiffusionDrift[2] = -44.7537;
-      TemporalDiffusionDrift[3] = 38.6046;
-      TemporalDiffusionTrans = 0; // OK // sigma transfer                                                                                                                                           
-      TemporalDiffusionInduc = 0; // OK // sigma induction                                                                                                                                          
+      // Fick's law sigma_t(z) = sqrt(sigma0^2 + D_t^2 * z), fitted to [0, 0.6] cm Magboltz tables
+      TemporalDiffusionFick[0] = 3.292600; // sigma0 [ns]
+      TemporalDiffusionFick[1] = 7.062217; // D_L_t [ns/sqrt(cm)]
+      TemporalDiffusionDrift[0] = 0.;
+      TemporalDiffusionDrift[1] = 0.;
+      TemporalDiffusionDrift[2] = 0.;
+      TemporalDiffusionDrift[3] = 0.;
+      TemporalDiffusionTrans = 0; // sigma transfer
+      TemporalDiffusionInduc = 0; // sigma induction
       // mag field -------------- UNSET
       // >>> spatial shift 
       SpatialShiftDriftMagField[0] = 0;
@@ -166,13 +181,18 @@ namespace PARSIFAL2{
     return pos;
   }
   double ElectronDrift::Get_X(double x, double z){
-    z/=10;
+    if(Get_Setup()==0) z = geometry->Get_DriftGap() - z;
+    z = std::max(0.0, z / 10.0);
     double shift=0;
     double sigma=0;
     double dx = 0;
     if(Get_MagneticField()==0){
       shift = SpatialShiftDrift[0]+SpatialShiftDrift[1]*z+SpatialShiftTrans+SpatialShiftInduc;
-      sigma = SpatialDiffusionDrift[0]+SpatialDiffusionDrift[1]*z+SpatialDiffusionDrift[2]*pow(z,2)+SpatialDiffusionDrift[3]*pow(z,3);
+      if(Get_Setup()==1){
+        sigma = sqrt(SpatialDiffusionFick[0]*SpatialDiffusionFick[0] + SpatialDiffusionFick[1]*SpatialDiffusionFick[1]*z);
+      } else {
+        sigma = SpatialDiffusionDrift[0]+SpatialDiffusionDrift[1]*z+SpatialDiffusionDrift[2]*pow(z,2)+SpatialDiffusionDrift[3]*pow(z,3);
+      }
       sigma = sqrt(pow(sigma,2)+2*(pow(SpatialDiffusionTrans,2))+pow(SpatialDiffusionInduc,2));
     }
     if(Get_MagneticField()==1){
@@ -187,11 +207,16 @@ namespace PARSIFAL2{
     return (X);
   }
   double ElectronDrift::Get_Y(double y, double z){
-    z/=10;
+    if(Get_Setup()==0) z = geometry->Get_DriftGap() - z;
+    z = std::max(0.0, z / 10.0);
     double shift, sigma;
     double dy = 0;
     shift = SpatialShiftDrift[0]+SpatialShiftDrift[1]*z+SpatialShiftTrans+SpatialShiftInduc;
-    sigma = SpatialDiffusionDrift[0]+SpatialDiffusionDrift[1]*z+SpatialDiffusionDrift[2]*pow(z,2)+SpatialDiffusionDrift[3]*pow(z,3);
+    if(Get_Setup()==1){
+      sigma = sqrt(SpatialDiffusionFick[0]*SpatialDiffusionFick[0] + SpatialDiffusionFick[1]*SpatialDiffusionFick[1]*z);
+    } else {
+      sigma = SpatialDiffusionDrift[0]+SpatialDiffusionDrift[1]*z+SpatialDiffusionDrift[2]*pow(z,2)+SpatialDiffusionDrift[3]*pow(z,3);
+    }
     sigma = sqrt(pow(sigma,2)+2*(pow(SpatialDiffusionTrans,2))+pow(SpatialDiffusionInduc,2));
     dy = 10* r->Gaus(shift,Get_SpaceTuningFactor()*sigma);
     float Y = y+dy;
@@ -204,13 +229,16 @@ namespace PARSIFAL2{
   }
   double ElectronDrift::Get_T(double t, double z){
     if(Get_Setup()==0) z = geometry->Get_DriftGap() - z;
-    //if(Get_Setup()==1) z = 6 - z; //TO FIX
-    z/=10;
+    z = std::max(0.0, z / 10.0);
     double shift=0, sigma=0;
     double dt=0;
     if(Get_MagneticField()==0){
       shift = TemporalShiftDrift[0]+TemporalShiftDrift[1]*z+TemporalShiftTrans+TemporalShiftInduc;
-      sigma = TemporalDiffusionDrift[0]+TemporalDiffusionDrift[1]*z+TemporalDiffusionDrift[2]*pow(z,2)+TemporalDiffusionDrift[3]*pow(z,3);
+      if(Get_Setup()==1){
+        sigma = sqrt(TemporalDiffusionFick[0]*TemporalDiffusionFick[0] + TemporalDiffusionFick[1]*TemporalDiffusionFick[1]*z);
+      } else {
+        sigma = TemporalDiffusionDrift[0]+TemporalDiffusionDrift[1]*z+TemporalDiffusionDrift[2]*pow(z,2)+TemporalDiffusionDrift[3]*pow(z,3);
+      }
       sigma = sqrt(pow(sigma,2)+2*(pow(TemporalDiffusionTrans,2))+pow(TemporalDiffusionInduc,2));
     }
     if(Get_MagneticField()==1){

@@ -349,6 +349,11 @@ void Run_i(string folder_i, int angle_i){
     */
   }
   else{
+    if(Bfield){
+      throw std::runtime_error(
+        "Magnetic field (--bfield 1) is not implemented for Setup == 1 (u-RWELL). "
+        "Magboltz B-field drift/diffusion tables are not yet populated for Ar/CO2/CF4 (45:15:40).");
+    }
     cout<<"SIMULATER µRWELL"<<endl;
     PARSIFAL *rwell = new PARSIFAL();
     // Pre init
@@ -493,7 +498,12 @@ int main(int argc, char* argv[]){
         return 1;
       }
     }
-    Run_i(folder,angle);
+    try {
+      Run_i(folder,angle);
+    } catch(const std::exception& ex) {
+      cerr << "ERROR: " << ex.what() << endl;
+      return 1;
+    }
   }
   return 0;
 };
