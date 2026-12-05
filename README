@@ -32,10 +32,14 @@ BRANCHES
   - Tora        : TORA ASIC integration, FFT filtering, independent rise/trail thresholds,
                   APV and TIGER experimental tuning
   - Parsifal-AI : Exact Riegler (2016) multilayer resistive model (M = 8 sub-strip),
+                  calibrated Gaussian white-noise control (noise_calib.txt),
+                  default TORA 3rd-order shaper, noise-only hit rate tracking,
+                  analytical WLS uTPC reconstruction & T0/Eff_TPC analysis,
                   physics/OpenMP/ROOT bugfixes, Waveform & kernel optimizations,
-                  clean 25-column run_list.txt (Drift_Gap), FitBoundedGaussian fix,
-                  runtime CLI flags, -MMD -MP build, info_sim_angle<deg>.txt reports,
-                  parametric HVscan.C, deterministic regression tests, PARSIFAL_GUIDE.md
+                  clean 27-column run_list.txt (282 runs), runtime CLI flags,
+                  -MMD -MP build, info_sim_angle<deg>.txt reports, official
+                  src/Plot/ tools (HVscan.C, AngleScan.C, reference suites),
+                  deterministic regression tests, and PARSIFAL_GUIDE.md
 
 REQUIREMENTS
 ------------
@@ -68,66 +72,77 @@ HOWTO (BUILD & RUN)
        parsifal -O <runID> <angle>
   10) Run deterministic 3-ASIC regression test suite (APV, TIGER, TORA):
        bash tests/regression_test.sh
-  11) Produce HV scan comparison plots against experimental APV/TIGER data:
-       root -l -b -q 'src/Plot/HVscan.C("APV","data","pdf")'
-       root -l -b -q 'src/Plot/HVscan.C("TIGER","data","pdf")'
+  11) Produce HV scan comparison plots (11/14 pages) against experimental data:
+       root -l -b -q 'src/Plot/HVscan.C("APV", "30-39:Riegler Standard", "APV_std")'
+       root -l -b -q 'src/Plot/HVscan.C("TIGER", "10-24:Riegler Standard", "TIGER_std")'
+       root -l -b -q 'src/Plot/HVscan.C("TORA", "50-59:TORA 3rd-order", "TORA_std")'
+      Or full reference comparison bundles / angular scan:
+       MPLCONFIGDIR=/tmp/mpl python3 src/Plot/compare_APV_reference.py --runs 30-39 --label "Riegler Std" --tag APV_std
+       MPLCONFIGDIR=/tmp/mpl python3 src/Plot/compare_TIGER_reference.py --runs 10-24 --label "Riegler Std" --tag TIGER_std
+       root -l -b -q 'src/Plot/AngleScan.C("40:1 mm;41:3 mm;42:6 mm;43:10 mm", "APV_gaps")'
 
 CONFIGURATION (run_list.txt)
 ----------------------------
-Each numeric row in run_list.txt defines a run configuration with 25 columns:
-  0  Run             Run ID
-  1  nEvt            Number of simulated events
-  2  GainFctr        Detector gain tuning factor
-  3  SpaceDiffFctr   Spatial diffusion tuning factor
-  4  TimeDiffFctr    Temporal diffusion tuning factor
-  5  Res_RC          Legacy resistive RC [ns] (fallback if --riegler-rsq <= 0)
-  6  Res_Sigma0      Legacy resistive sigma0 [mm] (fallback if --riegler-rsq <= 0)
-  7  DetGain         Mean detector gain
-  8  Noise_fC        Input noise level [fC]
-  9  Thr_fC          General charge threshold [fC]
-  10 IT_Length       Ion tail duration [ns]
-  11 IT_ratio        Slow (ion) fraction of total induced signal
-  12 APV_ped         APV pedestal standard deviation
-  13 APV_thr         APV threshold multiplier
-  14 TIGER_E_fC_thr  TIGER energy-branch threshold [fC]
-  15 TIGER_T_fC_thr  TIGER time-branch threshold [fC]
-  16 TORA_thr_rise   TORA rising-edge threshold [fC]
-  17 TORA_thr_trail  TORA trailing-edge threshold [fC]
-  18 TORA_gain       TORA front-end gain [mV/fC]
-  19 TORA_tau        TORA shaping/peaking time tau [ns]
-  20 FFT_fmin        FFT high-pass cutoff [Hz] (0 = disabled)
-  21 FFT_fmax        FFT low-pass cutoff [Hz]  (0 = disabled)
-  22 Electronics     ASIC code (0 = APV, 1 = TIGER, 2 = TORA)
-  23 Strip_Pitch     Readout strip pitch [mm]
-  24 Drift_Gap       Gas drift gap thickness [mm] (default 6.0 mm)
+Each numeric row in run_list.txt defines a run configuration with 27 columns:
+  0  Run                Run ID
+  1  nEvt               Number of simulated events
+  2  GainFctr           Detector gain tuning factor
+  3  SpaceDiffFctr      Spatial diffusion tuning factor
+  4  TimeDiffFctr       Temporal diffusion tuning factor
+  5  Resistive_sq_MOhm  DLC surface resistivity R_sq [MOhm/sq]
+  6  Resistive_d1_mm    Insulator thickness d1 [mm]
+  7  Resistive_eps_r1   Insulator relative permittivity eps_r1
+  8  Resistive_hq_mm    Effective avalanche height h_q above DLC [mm]
+  9  DetGain            Mean detector gain
+  10 Noise_fC           Input noise level [fC]
+  11 Thr_fC             General charge threshold [fC] (APV)
+  12 IT_Length          Ion tail duration [ns]
+  13 IT_ratio           Slow (ion) fraction of total induced signal
+  14 APV_ped            APV pedestal standard deviation
+  15 APV_thr            APV threshold multiplier
+  16 TIGER_E_fC_thr     TIGER energy-branch threshold [fC]
+  17 TIGER_T_fC_thr     TIGER time-branch threshold [fC]
+  18 TORA_thr_rise      TORA rising-edge threshold [fC]
+  19 TORA_thr_trail     TORA trailing-edge threshold [fC]
+  20 TORA_gain          TORA front-end gain [mV/fC]
+  21 TORA_tau           TORA shaping/peaking time tau [ns]
+  22 FFT_fmin           FFT high-pass cutoff [Hz] (0 = disabled)
+  23 FFT_fmax           FFT low-pass cutoff [Hz]  (0 = disabled)
+  24 Electronics        ASIC code (0 = APV, 1 = TIGER, 2 = TORA)
+  25 Strip_Pitch        Readout strip pitch [mm]
+  26 Drift_Gap          Gas drift gap thickness [mm] (default 6.0 mm)
 
 RUNTIME CLI FLAGS & DEFAULT SWITCHES
 ------------------------------------
-  - CLI overrides (./bin/Simulate <runID> <angle> [options]):
-      --seed <U>               Deterministic RNG seed (0 = random)
-      --nevents <N>            Override event count from run_list.txt
-      --bfield <0|1>           Enable/disable magnetic field
-      --no-noise <0|1>         Disable/enable noise
-      --no-sat <0|1>           Disable/enable saturation
-      --no-fft <0|1>           Disable/enable FFT filter
-      --plot-hits <0|1>        Save PDF/PNG waveforms for hits above threshold
-      --plot-apv-qt <0|1>      Save APV average Q(t) waveforms (apv_Qi_0..7)
-      --tora-shaper <1|3>      Select TORA shaper order (1 or 3)
-      --riegler-d1 <mm>        Insulator thickness d1 (default 0.050 mm)
-      --riegler-eps <val>      Insulator permittivity eps_r1 (default 3.5)
-      --riegler-hq <mm>        Effective avalanche height h_q (default 0.085 mm)
-      --riegler-rsq <MOhm/sq>  DLC surface resistivity R_sq (default 75.0)
-      --substrip-bins <N>      Sub-strip quadrature bins (default 8)
-      --ion-tail-mode <0|1>    Ion tail shape: 1=exponential (default), 0=boxcar
+  - CLI overrides (./bin/Simulate <runID> [angle_deg] [options]):
+      --seed <U>                 Deterministic RNG seed (0 = random)
+      --nevents <N>              Override event count from run_list.txt
+      --bfield <0|1>             Enable/disable magnetic field
+      --no-noise <0|1>           Disable/enable noise
+      --no-sat <0|1>             Disable/enable saturation
+      --no-fft <0|1>             Disable/enable FFT filter
+      --plot-hits <0|1>          Save PDF/PNG waveforms for hits above threshold
+      --plot-apv-qt <0|1>        Save APV average Q(t) waveforms (apv_Qi_0..7)
+      --tora-shaper <1|3>        Select TORA shaper order (1 or 3, default 3)
+      --gaussian-noise <0|1>     Calibrated Gaussian noise on APV/TIGER (ON for TORA)
+      --recalib-noise <0|1>      Force recalibration ignoring noise_calib.txt cache
+      --resistive-sq <MOhm/sq>   DLC resistivity R_sq (default 75.0; alias --riegler-rsq)
+      --resistive-d1 <mm>        Insulator thickness d1 (default 0.050; alias --riegler-d1)
+      --resistive-eps <val>      Insulator permittivity eps_r1 (default 3.5; alias --riegler-eps)
+      --resistive-hq <mm>        Avalanche height h_q (default 0.085; alias --riegler-hq)
+      --substrip-bins <N>        Sub-strip quadrature bins (default 8)
+      --ion-tail-mode <0|1>      Ion tail shape: 1=exponential (default), 0=boxcar
+      --t0-tpc <ns>              Override uTPC T0 [ns] (<0 = auto per setup/ASIC)
       --it-length / --it-ratio / --gain-fctr / --space-diff / --drift-slope /
-      --drift-gap / --apv-sat  Parameter overrides (see PARSIFAL_GUIDE.md)
+      --drift-gap / --apv-sat    Parameter overrides (see PARSIFAL_GUIDE.md)
   - Default switches in src/Common/Common.h:
       NO_PrimaryIonization, NO_SecondaryIonization, NO_Gain, NO_Drift,
       NO_Resistive, NO_Readout, NO_Saturation, NO_Noise, NO_FFT,
       NO_Capacitive, NO_Hit, NO_Cluster, NO_uTPC_Correction, NO_Ion_Tail
       (set to false to enable the corresponding stage; true to bypass it),
-      fast_simulation (true recommended), Bfield, SEED, TORA_shaper_order,
-      Resistive_Model (default 0, overridden by run_list.txt col 24),
+      fast_simulation (true recommended), Bfield, SEED, TORA_shaper_order (3),
+      Gaussian_Noise_APV_TIGER (false), Recalib_Noise (false),
+      TPC_min_hit (3), extra_gap_range (1.5 mm), T0_TPC_Override (-1.0 auto),
       Print_Plot_Above_Thr (false by default), n_ns, n_ns_buffer.
 
 OUTPUT FILES (data/<runID>/)
@@ -135,14 +150,15 @@ OUTPUT FILES (data/<runID>/)
   - run_angle<deg>.root       : ROOT TTree ("tree") with ionization, channel,
                                 hit, and 1D cluster branches.
   - info_sim_angle<deg>.txt   : Human-readable report with timestamps, runtime,
-                                decoded run_list.txt parameters, and flags.
+                                decoded run_list.txt parameters, noise-only hit
+                                rate summary, and active runtime flags.
   - summary.txt               : Reconstructed metrics (Angle, Qind MPV, Qread,
-                                RatioQ, Size, CCres, TPCres, T0res, Eff).
+                                RatioQ, Size, CCres, TPCres, T0res, Eff, Eff_TPC).
 
 KNOWN LIMITATIONS & FUTURE UPGRADES
 -----------------------------------
-  - Validate TORA HV scans with the updated resistive models (7 Two-Scale Dixit)
-    against experimental data.
+  - Validate TORA HV scans (Riegler 2016 exact model, 3rd-order shaper)
+    against upcoming experimental test-beam data.
   - Study delta-ray emission in primary ionization to account for high-gain
     cluster-size broadening observed at high HV (660-680 V on TIGER).
   - Ionization tables currently cover muons in Ar:iC4H10 (90:10) and

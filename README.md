@@ -37,7 +37,7 @@ For the licensing terms see `$PARSIFAL/LICENSE` (GNU GPLv3).
 | `triplegem` | Legacy triple-GEM simulation code |
 | `main` | µ-RWELL simulation with ion tail, T2K resistive dispersion, white noise, and OpenMP |
 | `Tora` | TORA ASIC integration, FFT filtering, independent rise/trail thresholds, APV/TIGER tuning |
-| `Parsifal-AI` | Exact Riegler (2016) multilayer resistive model (`M = 8` sub-strip), calibrated Gaussian white-noise control (`src/Electronics/noise_calib.txt`), default TORA 3rd-order shaper, physics/OpenMP/ROOT bugfixes, `Waveform` & kernel optimizations, clean 27-column `run_list.txt` (`Resistive_*` + `Drift_Gap`), `FitBoundedGaussian` analysis fix, runtime CLI flags, `-MMD -MP` build, `info_sim_angle<deg>.txt`, parametric `HVscan.C`, deterministic regression tests, and `PARSIFAL_GUIDE.md` |
+| `Parsifal-AI` | Exact Riegler (2016) multilayer resistive model (`M = 8` sub-strip), calibrated Gaussian white-noise control (`src/Electronics/noise_calib.txt`), default TORA 3rd-order shaper, noise-only hit rate tracking, analytical WLS µTPC reconstruction & `T0`/`Eff_TPC` analysis, physics/OpenMP/ROOT bugfixes, `Waveform` & kernel optimizations, clean 27-column `run_list.txt` (282 runs), `FitBoundedGaussian` analysis fix, runtime CLI flags, `-MMD -MP` build, `info_sim_angle<deg>.txt`, official `src/Plot/` suite (`HVscan.C`, `AngleScan.C`, APV/TIGER reference scripts), deterministic regression tests, and `PARSIFAL_GUIDE.md` |
 
 ---
 
@@ -86,9 +86,16 @@ parsifal -O <runID> <angle>
 bash tests/regression_test.sh
 
 # Generate HV scan comparison PDFs against experimental APV/TIGER data (or TORA simulation-only)
-root -l -b -q 'src/Plot/HVscan.C("APV","data","pdf")'
-root -l -b -q 'src/Plot/HVscan.C("TIGER","data","pdf")'
-root -l -b -q 'src/Plot/HVscan.C("TORA","data","pdf")'
+root -l -b -q 'src/Plot/HVscan.C("APV", "30-39:Riegler Standard (30-39)", "APV_std")'
+root -l -b -q 'src/Plot/HVscan.C("TIGER", "10-24:Riegler Standard (10-24)", "TIGER_std")'
+root -l -b -q 'src/Plot/HVscan.C("TORA", "50-59:TORA 3rd-order (50-59)", "TORA_std")'
+
+# Run full official APV/TIGER reference bundles (HV scan + Q(t) + per-HV distributions)
+MPLCONFIGDIR=/tmp/mpl python3 src/Plot/compare_APV_reference.py --runs 30-39 --label "Riegler Std" --tag APV_std
+MPLCONFIGDIR=/tmp/mpl python3 src/Plot/compare_TIGER_reference.py --runs 10-24 --label "Riegler Std" --tag TIGER_std
+
+# Generate angular scan comparison PDF (CC vs uTPC, Eff_TPC, sigma_t0)
+root -l -b -q 'src/Plot/AngleScan.C("40:1 mm;41:3 mm;42:6 mm;43:10 mm", "APV_gaps")'
 ```
 
 ---
@@ -117,25 +124,38 @@ Each numeric row in `run_list.txt` specifies a **27-column** run configuration:
 ### Runtime CLI Flags & Simulation Switches
 
 - **Runtime CLI options** (`./bin/Simulate <runID> <angle> [options]`):
-  `--seed <U>`, `--nevents <N>`, `--bfield <0|1>`, `--no-noise <0|1>`, `--no-sat <0|1>`, `--no-fft <0|1>`, `--plot-hits <0|1>`, `--plot-apv-qt <0|1>`, `--tora-shaper <1|3>`, `--gaussian-noise <0|1>`, `--recalib-noise <0|1>`, `--resistive-sq <MOhm/sq>`, `--resistive-d1 <mm>`, `--resistive-eps <val>`, `--resistive-hq <mm>` (aliases `--riegler-*`), `--substrip-bins <N>`, `--ion-tail-mode <0|1>`, `--it-length <ns>`, `--it-ratio <0..1>`, `--gain-fctr <val>`, `--space-diff <val>`, `--drift-slope <ns/cm>`, `--drift-gap <mm>`, `--apv-sat <ADC>`.
-- **Default switches (`src/Common/Common.h`):** stage bypass flags `NO_PrimaryIonization`, `NO_SecondaryIonization`, `NO_Gain`, `NO_Drift`, `NO_Resistive`, `NO_Readout`, `NO_Saturation`, `NO_Noise`, `NO_FFT`, `NO_Capacitive`, `NO_Hit`, `NO_Cluster`, `NO_uTPC_Correction`, `NO_Ion_Tail` (`false` = active, `true` = bypassed), plus resistive defaults (`Resistive_sq_MOhm = 75.0`, `Resistive_d1_mm = 0.050`, `Resistive_eps_r1 = 3.5`, `Resistive_hq_mm = 0.085`, `Resistive_SubStrip_Bins = 8`, `Ion_Tail_Mode = 1`, `Drift_Time_Slope = 100.0`), `TORA_shaper_order = 3`, `Gaussian_Noise_APV_TIGER = false`, `Recalib_Noise = false`, `fast_simulation`, `Bfield`, `SEED`, `Print_Plot_Above_Thr` (`false` by default), `n_ns`, `n_ns_buffer`.
+  `--seed <U>`, `--nevents <N>`, `--bfield <0|1>`, `--no-noise <0|1>`, `--no-sat <0|1>`, `--no-fft <0|1>`, `--plot-hits <0|1>`, `--plot-apv-qt <0|1>`, `--tora-shaper <1|3>`, `--gaussian-noise <0|1>`, `--recalib-noise <0|1>`, `--resistive-sq <MOhm/sq>`, `--resistive-d1 <mm>`, `--resistive-eps <val>`, `--resistive-hq <mm>` (aliases `--riegler-*`), `--substrip-bins <N>`, `--ion-tail-mode <0|1>`, `--it-length <ns>`, `--it-ratio <0..1>`, `--gain-fctr <val>`, `--space-diff <val>`, `--drift-slope <ns/cm>`, `--drift-gap <mm>`, `--apv-sat <ADC>`, `--t0-tpc <ns>`.
+- **Default switches (`src/Common/Common.h`):** stage bypass flags `NO_PrimaryIonization`, `NO_SecondaryIonization`, `NO_Gain`, `NO_Drift`, `NO_Resistive`, `NO_Readout`, `NO_Saturation`, `NO_Noise`, `NO_FFT`, `NO_Capacitive`, `NO_Hit`, `NO_Cluster`, `NO_uTPC_Correction`, `NO_Ion_Tail` (`false` = active, `true` = bypassed), resistive defaults (`Resistive_sq_MOhm = 75.0`, `Resistive_d1_mm = 0.050`, `Resistive_eps_r1 = 3.5`, `Resistive_hq_mm = 0.085`, `Resistive_SubStrip_Bins = 8`, `Ion_Tail_Mode = 1`, `Drift_Time_Slope = 100.0`), reconstruction defaults (`TPC_min_hit = 3`, `extra_gap_range = 1.5`, `T0_TPC_Override = -1.0` auto), `TORA_shaper_order = 3`, `Gaussian_Noise_APV_TIGER = false`, `Recalib_Noise = false`, `fast_simulation`, `Bfield`, `SEED`, `Print_Plot_Above_Thr` (`false` by default), `n_ns`, `n_ns_buffer`.
 
 ## Output Files (`data/<runID>/`)
 
 - `run_angle<deg>.root`: ROOT `TTree` (`tree`) with ionization, channel, hit, and 1D cluster branches.
-- `info_sim_angle<deg>.txt`: human-readable run report with start/end timestamps, simulation and total elapsed time, OpenMP threads, decoded `run_list.txt` parameters, and runtime flags.
-- `summary.txt`: reconstructed analysis metrics (`Angle`, `Qind MPV`, `Qread`, `RatioQ`, `Size`, `CCres`, `TPCres`, `T0res`, `Eff`).
+- `info_sim_angle<deg>.txt`: human-readable run report with start/end timestamps, simulation and total elapsed time, OpenMP threads, decoded `run_list.txt` parameters, noise-only hit rate summary, and runtime flags.
+- `summary.txt`: reconstructed analysis metrics (`Angle`, `Qind MPV`, `Qread`, `RatioQ`, `Size`, `CCres`, `TPCres`, `T0res`, `Eff`, `Eff_TPC`).
 
 ## Known Limitations & Future Upgrades
 
-- Validate TORA HV scans with the updated resistive models (`7` Two-Scale Dixit) against experimental data.
-- Study delta-ray emission in primary ionization to account for high-gain cluster-size broadening observed at high HV (`660–680 V` on TIGER).
+- Validate TORA HV scans (Riegler 2016 exact model, 3rd-order shaper) against upcoming experimental test-beam data.
+- Study delta-ray emission in primary ionization to account for intrinsic spatial resolution and high-gain cluster-size broadening observed at high HV (`660–680 V` on TIGER).
 - Extend ionization parameterizations beyond muons in `Ar:iC4H10 (90:10)` and `Ar:CO2:CF4 (45:15:40)`.
 - Move detector setup selection (triple-GEM / µ-RWELL / µRTube) to runtime configuration.
 
 ---
 
 ## ChangeLog
+
+### 2026-12-05
+- Updated `.gitignore` (`src/Plot/*` with explicit exceptions) to track all official plotting macros/scripts (`AngleScan.C`, `compare_APV_reference.py`, `compare_TIGER_reference.py`, `plot_APV_Qt.py`, `plot_APV_dists.py`, `plot_TIGER_dists.py`) and experimental reference PDFs in git while keeping `src/Plot/__pycache__/` ignored.
+- Synchronized `README.md`, `README`, `PARSIFAL_GUIDE.md`, and `ChangeLog` with the current codebase, `run_list.txt` (`282` runs), CLI flags, `TTree` branches, and plotting tool signatures.
+
+### 2026-12-04
+- Extended `src/Plot/HVscan.C` with 4 backward-compatible optional parameters (`min_hv_res`, `res_ymax`, `use_res_rms`, `hv_xmin`) and `DetectStripPitch()` / `ComputeCCResidualRMS()` helpers for truncated CC residual-RMS mode (coarse-pitch scans) and low-HV resolution filtering.
+
+### 2026-12-03
+- Overhauled µTPC reconstruction (`Reconstruction.{h,C}`, `Common.h`, `Parsifal.C`, `main_sim.C`): derived µ-RWELL drift velocity from `10.0 / Get_Effective_Drift_Time_Slope()`, added per-ASIC default `T0_TPC` (`197 / 195 / 215 ns`) with `--t0-tpc <ns>` override, replaced `z(x)` `TGraphErrors::Fit` with analytical weighted least-squares `x(z) = a + b*z`, raised `TPC_min_hit = 3` and `extra_gap_range = 1.5 mm`, and scaled diagnostic plots to `gap`.
+- Upgraded `src/main/main_ana.C` with `MeasureHitTimeT0()` boxcar fit, `0–500 ns` `h_time0` core Gaussian fit, bounded `h_TPC` fit (`size >= 3`, excluding `-9999`), normal-incidence-only `500 µm` CC efficiency guard, and 10th `summary.txt` column `Eff_TPC`; updated `tests/check_regression.py` (`>= 9` cols) and refreshed `tests/baseline.json` (deterministic on 1 and 2 OpenMP threads).
+- Added `src/Plot/AngleScan.C` and 3 time-resolution pages (`sigma_t0` vs `Q / Gain / HV`, up to 14 pages total) in `src/Plot/HVscan.C`.
+- Added APV25 drift-gap scan (`40–43`, `1–10 mm`), APV25 pitch-scan blocks (`260–299`, `0.4–1.6 mm`), TORA parametric HV scan blocks (`60–259`), and TORA `tau = 25, 50, 250 ns` entries in `src/Electronics/noise_calib.txt` (`282` total numeric runs in `run_list.txt`).
 
 ### 2026-12-02
 - Added noise-only fired-strip tracking and end-of-run noise rate reporting across all 3 ASICs (`ElectronicChannel::noise_only_hit`, `Readout::Accumulate_Noise_Hits()`, `NoiseReport` exposure & Poisson / 90% C.L. rates, `TTree` branches `channel_noise_only_hit` and `n_noise_hits`, stdout + `info_sim_angle<deg>.txt`).

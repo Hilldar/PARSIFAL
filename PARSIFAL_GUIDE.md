@@ -52,12 +52,13 @@ Parsifal/
     ├── Ionization/          # Primary & secondary gas ionization
     ├── ElectronDrift/       # Drift time, transverse/longitudinal diffusion, magnetic field
     ├── DetectorGain/        # Polya avalanche multiplication
+    ├── Electronics/         # Persistent Gaussian white-noise calibration cache (noise_calib.txt)
     ├── Resistive/           # Exact Riegler (2016) multilayer resistive induction + M=8 sub-strip kernel
     ├── Readout/             # Ion tail, ASIC shaping (APV/TIGER/TORA), noise, FFT, saturation, Q/t extraction
     ├── Signal/              # Pipeline coordinator tying Gain -> Drift -> Resistive -> Readout
     ├── Reconstruction/      # Hit digitization, 1D strip clustering, CC and uTPC reconstruction
     ├── main/                # PARSIFAL orchestrator, main_sim.C (Simulate), main_ana.C (Analysis)
-    └── Plot/                # Official HV-scan comparison macro (HVscan.C)
+    └── Plot/                # Official ROOT macros (HVscan.C, AngleScan.C) & APV/TIGER Python reference tools
 ```
 
 ## 2. Environment Setup & Compilation
@@ -137,14 +138,21 @@ Every simulation run ID is defined by one row in `run_list.txt` containing **27 
 | `25` | `Strip_Pitch` | mm | Readout strip pitch (typically `0.4 mm` for $\mu$-RWELL) |
 | `26` | `Drift_Gap` | mm | Gas drift gap thickness $d_2$ (typically `6.0 mm` for $\mu$-RWELL; `--drift-gap`) |
 
-### Standard Pre-Configured Run Blocks in `run_list.txt`
+### Standard Pre-Configured Run Blocks in `run_list.txt` (`282` numeric runs)
 
 | Run Range | Label | ASIC | Events | Purpose |
 |---|---|---|---:|---|
 | `0–2` | base/debug | TORA / TIGER / APV | `1` | Single-event smoke / waveform debugging |
 | `10–24` | `TIGER` | TIGER (`1`) | `1000` | Validated 15-point HV scan (`400–680 V`, Riegler-Exact standard; run `21` in regression test) |
 | `30–39` | `APV` | APV25 (`0`) | `1000` | Validated 10-point HV scan (`520–670 V`, Riegler-Exact standard; run `36` in regression test) |
-| `50–59` | `TORA` | TORA (`2`) | `1000` | Standard 10-point TORA HV scan (`SpaceDiffFctr = 1`; run `56` in regression test) |
+| `40–43` | `APV` | APV25 (`0`) | `1000` | APV25 drift-gap angular scan at `G = 4000` (`Drift_Gap = 1, 3, 6, 10 mm`) |
+| `50–59` | `TORA` | TORA (`2`) | `1000` | Standard 10-point TORA HV scan (`520–670 V`, `thr = 4/6 fC`; run `56` in regression test) |
+| `60–89` | `TORA_TAU25/50/250` | TORA (`2`) | `200` | TORA shaping-time parametric HV scans (`tau = 25, 50, 250 ns`) |
+| `90–119` | `TORA_G2/G6/G8` | TORA (`2`) | `200` | TORA front-end gain parametric HV scans (`2, 6, 8 mV/fC`) |
+| `120–159` | `TORA_N0p5/1/2/5` | TORA (`2`) | `200` | TORA noise scan at fixed `4/6 fC` threshold (`0.5, 1, 2, 5 fC`) |
+| `160–209` | `TORA_N1..5_2S` | TORA (`2`) | `200` | TORA noise scan with `2 sigma` threshold (`Noise = 1..5 fC`) |
+| `210–259` | `TORA_N1..5_3S` | TORA (`2`) | `1000` | TORA noise scan with `3 sigma` threshold (`Noise = 1..5 fC`) |
+| `260–299` | `APV_pitch04..16` | APV25 (`0`) | `200` | APV25 strip-pitch HV scans (`0.4, 0.8, 1.2, 1.6 mm`, scaled noise `0.86, 1.0, 2.15, 2.45 fC`) |
 
 ## 5. Command-Line Reference (`Simulate`, `Analysis`, `PARSIFAL.sh`)
 
@@ -177,46 +185,61 @@ If `angle_deg` is omitted, `Simulate` launches 7 angles (`0, 5, 7, 10, 15, 20, 3
 | `--drift-slope <ns/cm>` | `100.0` | Override $\mu$-RWELL drift-time slope `TemporalShiftDrift[1]` |
 | `--drift-gap <mm>` | `run_list.txt` | Override gas drift gap thickness $d_2$ (`> 0`) |
 | `--apv-sat <ADC>` | `1970` | Override APV25 ADC saturation ceiling |
+| `--t0-tpc <ns>` | `-1.0` (auto) | Override $\mu$TPC $T_0$ in ns (`< 0` selects setup/ASIC defaults: `141 ns` GEM, `197/195/215 ns` APV/TIGER/TORA on $\mu$-RWELL) |
 | `-h`, `--help` | — | Print usage summary and exit |
 
 ### `./bin/Analysis <runID> [angle_deg]`
-Reads `data/<runID>/run_angle<deg>.root` (or `$PARSIFAL_data/<runID>/...`), fits charge/residual/time distributions, writes `data/<runID>/ana_angle<deg>.root`, and outputs summary metrics to `data/<runID>/summary.txt` (creating/overwriting the file when called on a single angle, or aggregating all 7 angles when `angle_deg` is omitted).
+Reads `data/<runID>/run_angle<deg>.root` (or `$PARSIFAL_data/<runID>/...`), fits charge, residual, and fastest-hit `cluster1d_time0` distributions (plus a diagnostic double Fermi-Dirac boxcar fit to `hit_time` printed to stdout), and writes summary metrics to `data/<runID>/summary.txt` (creating/overwriting the file when called on a single angle, or aggregating all 7 default angles when `angle_deg` is omitted).
 
-### `./PARSIFAL.sh <mode> <runID> [angle]`
-Convenience shell script supporting modes: `0` (simulate), `1` (analyze), `2` (both), `3` (clean `data/<runID>`), `4` (print `run_list.txt` row for `<runID>`).
+### `./PARSIFAL.sh <flag> [runID] [angle]`
+Convenience shell wrapper (`getopts "MmehSAO"`):
+- `-m` — incremental build (`make`)
+- `-M` — full clean rebuild (`make clean all`)
+- `-h` — print wrapper usage help
+- `-e` — print sanity message (`"Hello world"`)
+- `-S <runID> [angle]` — run `Simulate` (plus `Analysis`) for `<runID>` at `[angle]` (or full angular scan if omitted)
+- `-A <runID>` — run `Analysis` on `<runID>` and print `summary.txt`
+- `-O <runID> <angle>` — open `data/<runID>/run_angle<angle>.root` in ROOT
 
 ## 6. Outputs, ROOT NTuple Structure & Official Plotting
 
 Each completed run writes into `data/<runID>/` (or `$PARSIFAL_data/<runID>/`):
 
-1. **`run_angle<deg>.root`** — contains `TTree *tree` (1 entry per simulated event) with branch groups:
-   - **Particle:** `event`, `particle_ID`, `particle_angleXZ/YZ`, `particle_pos_X0/Y0/Z0/T0`, `particle_pos_Xf/Yf/Zf/Tf`
-   - **Ionization:** `ionio_primary`, `ionio_secondary`, `ionio_pos_X/Y/Z/T`, `ionio_primary_secondary`
-   - **Signal / Channels:** `n_channels`, `channel_type`, `channel_ID`, `channel_Q`, `channel_T`, `channel_dT`, `channel_saturated`, `channel_Q_raw`
-   - **Hits:** `nhit`, `hit_type`, `hit_ID`, `hit_Q`, `hit_T`, `hit_dT`, `hit_saturated`, `hit_posX/Y/Z` (X-strip hits have `hit_type == 1`)
-   - **1D Clusters:** `ncluster1d`, `cluster1d_type` (`1` = X-view), `cluster1d_size`, `cluster1d_Q`, `cluster1d_positionCC_X/Y`, `cluster1d_positionTPC_X/Y`, `cluster1d_time0`, `cluster1d_hit_index`
+1. **`run_angle<deg>.root`** — contains `TTree *tree` (1 entry per simulated event) with branch groups (exact names from `src/main/Parsifal.C`):
+   - **Event & Geometry:** `event`, `geo_numview`, `geo_pitch1`, `geo_pitch2`, `geo_driftgap`
+   - **Particle:** `party_partID`, `party_angleXZ`, `party_angleYZ`, `party_primary`, `party_positionI[4]`, `party_prob[200]`
+   - **Ionization & Primaries/Electrons:** `ionio_positionI` (leaf `ionio_posI[4]`), `ionio_positionF` (leaf `ionio_posF[4]`), `ionio_primary`, `ionio_secondary`, `primary_positionX/Y/Z/T`, `primary_secondary`, `primary_ID`, `secondary_gain`, `electron_positionX/Y/Z/Phi/T_initial`, `electron_positionX/Y/Z/Phi/T_final`, `electron_primary_ID`, `electron_electronic_channel`, `tot_electron_gained`
+   - **Signal / Channels:** `channel_ID`, `channel_type`, `channel_charge`, `channel_time`, `channel_above_thr`, `channel_above_thr_E`, `channel_above_thr_T`, `channel_noise_only_hit`, `n_noise_hits`, `channel_t_rising_raw/E/T`, `channel_t_falling_raw/E/T`, `channel_positionX/Y/Z/Phi`, `channel_n_electrons`
+   - **Hits:** `nhit`, `hit_ID`, `hit_channelID`, `hit_clusterID`, `hit_type` (`1` = X-view), `hit_charge`, `hit_time`, `hit_dtime`, `hit_positionX`, `hit_positionY`
+   - **1D Clusters:** `ncluster1d`, `cluster1d_ID`, `cluster1d_type` (`1` = X-view), `cluster1d_size`, `cluster1d_charge`, `cluster1d_time0`, `cluster1d_timeF`, `cluster1d_positionCC_X/Y`, `cluster1d_positionTPC_X/Y`, `cluster1d_high_Q`, `cluster1d_faster`
    - **Optional APV waveforms (`--plot-apv-qt 1`):** `TH1D` histograms `apv_Qi_0` through `apv_Qi_7` (event-averaged strip waveforms sorted by strip charge rank, populated via `SetBinContent()`).
-2. **`info_sim_angle<deg>.txt`** — complete human-readable provenance log (timestamps, runtime, `ms/evt`, OpenMP threads, every detector/Riegler/ASIC parameter, and active runtime flags).
-3. **`summary.txt`** — single-row-per-angle tabular summary generated by `bin/Analysis`:
-   `Angle | Qind (Landau MPV [fC]) | Qread (mean [fC]) | Ratio Q | Size | CCres [µm] | TPCres [µm] | T0res [ns] | Eff | ...`
-4. **`ana_angle<deg>.root`** — fitted diagnostic histograms (`h_Qind`, `h_Qread`, `h_size`, `h_CC`, `h_TPC`, `h_T0`, etc.).
+2. **`info_sim_angle<deg>.txt`** — complete human-readable provenance log (timestamps, runtime, `ms/evt`, OpenMP threads, every detector/Riegler/ASIC parameter, active runtime flags including `--t0-tpc`, and end-of-run noise-only hit rate report).
+3. **`summary.txt`** — 10-column single-row-per-angle tabular summary generated by `bin/Analysis`:
+   `Angle | Qind (Landau MPV [fC]) | Qread (mean [fC]) | RatioQ | Size | CCres [µm] | TPCres [µm] | T0res [ns] | Eff | Eff_TPC`
 
-### Official HV-Scan Plotting (`src/Plot/HVscan.C`)
-Compare simulated HV scans against experimental APV25 (`520–670 V`) or TIGER (`400–680 V`) datasets directly in ROOT:
+### Official Plotting Tools (`src/Plot/`)
+Compare simulated HV and angular scans against experimental APV25 (`520–670 V`) or TIGER (`400–680 V`) datasets using the official reference tools in `src/Plot/`:
 ```bash
 # APV25 standard 10-HV scan (30-39)
 root -l -b -q 'src/Plot/HVscan.C("APV", "30-39:Riegler Standard (30-39)", "APV_std")'
 
-# TIGER standard 15-HV scan (10-24)
-root -l -b -q 'src/Plot/HVscan.C("TIGER", "10-24:Riegler Standard (10-24)", "TIGER_std")'
+# TIGER standard 15-HV scan (10-24), optionally filtering spatial resolution to HV >= 480 V
+root -l -b -q 'src/Plot/HVscan.C("TIGER", "10-24:Riegler Standard (10-24)", "TIGER_std", "", "", 0, true, 480.0)'
+
+# APV25 pitch scan in truncated CC residual-RMS mode (y_max = 800 um, x_min = 510 V)
+root -l -b -q 'src/Plot/HVscan.C("APV", "260-269:0.4 mm;270-279:0.8 mm;280-289:1.2 mm;290-299:1.6 mm", "PitchScan_RMS", "", "", 0, true, 0.0, 800.0, true, 510.0)'
 
 # TORA standard 10-HV scan (50-59, simulation-only: plot_exp auto-disabled)
 root -l -b -q 'src/Plot/HVscan.C("TORA", "50-59:TORA 3rd-order (50-59)", "TORA_std")'
 
-# Overlay multiple scans with semicolon-separated entries
-root -l -b -q 'src/Plot/HVscan.C("APV", "30-39:Run A;130-139:Run B", "APV_cmp")'
+# Full official APV25 (HVscan + Q(t) + 10-HV distributions) and TIGER (HVscan + 15-HV distributions) bundles
+MPLCONFIGDIR=/tmp/mpl python3 src/Plot/compare_APV_reference.py --runs 30-39 --label "Riegler Std" --tag APV_std
+MPLCONFIGDIR=/tmp/mpl python3 src/Plot/compare_TIGER_reference.py --runs 10-24 --label "Riegler Std" --tag TIGER_std
+
+# Multi-page angular scan comparison (Charge, Size, Eff, Eff_TPC, CC vs uTPC res, sigma_t0, RatioQ)
+root -l -b -q 'src/Plot/AngleScan.C("40:1 mm;41:3 mm;42:6 mm;43:10 mm", "APV_gaps")'
 ```
-Generates an 11-page vector PDF in `pdf/HVscan_<ASIC>_<tag>.pdf` (`Q–Size/Eff/Res`, `Gain–Q/Size/Eff/Res`, `HV–Q/Size/Eff/Res`).
+`HVscan.C` generates an **11-page** (or **14-page** when `T0res > 0` points are present) vector PDF in `pdf/HVscan_<ASIC>_<tag>.pdf` (`Q / Gain / HV` vs `Size`, `Eff`, `Spatial resolution`, and optional `Fastest Hit #sigma_{t0}`), with backward-compatible optional parameters `plot_exp`, `min_hv_res`, `res_ymax`, `use_res_rms`, and `hv_xmin`.
 
 ---
 
@@ -258,7 +281,7 @@ For each event in `PARSIFAL::Run()`, the detector simulation executes the follow
   4. PARSIFAL::Write_oFile() -> run_angle<deg>.root
        │
        ▼
-  5. bin/Analysis (main_ana.C) -> ana_angle<deg>.root + summary.txt
+  5. bin/Analysis (main_ana.C) -> summary.txt (+ hit-time boxcar fit diagnostic)
 ```
 
 ## 8. Physics Models & Readout Algorithms
@@ -294,7 +317,7 @@ PARSIFAL implements the exact quasi-static multilayer electromagnetic solution o
 
 ### 8.5 Ion Tail & Frontend ASIC Readout (`src/Readout/`)
 1. **Induced Current Deposition (`Induce_on_channel`):** Splits each avalanche charge into a prompt electron fraction $(1 - f_{\text{ion}})$ and a slow ion tail fraction $f_{\text{ion}} = \texttt{IT\_ratio}$ distributed over `IT_Length` using an **exponential** decay (`Ion_Tail_Mode = 1`, standard) or uniform boxcar (`0`).
-2. **Electronic Noise (`Background`):** Per-channel thread-local `TRandom3` generates white/pink noise using an exact trigonometric recurrence (avoiding `sin()` inside inner loops).
+2. **Electronic Noise (`Background` & Calibration):** Per-channel thread-local `TRandom3` supports calibrated i.i.d. Gaussian white noise with toy-MC validation, read-only in-situ empty-channel ENC checks, and a `flock`-safe persistent cache in `src/Electronics/noise_calib.txt` (always ON for TORA; opt-in via `--gaussian-noise 1` for APV/TIGER, otherwise using the legacy 50-sinusoid trigonometric recurrence). Noise-only fired strips are tracked (`channel_noise_only_hit`, `n_noise_hits`) and summarized as unbiased per-strip and total detector noise rates in `info_sim_angle<deg>.txt`.
 3. **Shaper Convolution (`Integration`):** Precomputes the ASIC impulse response kernel once per call, truncates negligible tails (`< 1e-6 * k_max`), and convolves using `__restrict__` contiguous `Waveform` buffers:
    - **APV25 (`Electronics = 0`):** CR-RC shaper ($\tau = 50\text{ ns}$), 25 ns sampling (27 time bins), saturation at `saturation_APV = 1970 ADC` (`--apv-sat`), charge from peak sample (or 3-sample sum), time from rising-edge Fermi-Dirac fit (`Measure_Time_APV`, executed only on channels above threshold `APV_thr * APV_ped`).
    - **TIGER (`Electronics = 1`):** Dual-branch architecture — fast Time branch (`T_branch`, threshold `TIGER_T_fC_thr`) and slow Energy branch (`E_branch`, threshold `TIGER_E_fC_thr`), supporting Sample-and-Hold / ToT charge and leading-edge timestamp extraction.
@@ -306,8 +329,8 @@ PARSIFAL implements the exact quasi-static multilayer electromagnetic solution o
 - **`Clusterize()`:** Groups adjacent fired strips (allowing defined dead/gap rules) into `Cluster1D` objects, calculating:
   - Total cluster charge $Q_{\text{cl}} = \sum_i Q_i$ and cluster size $N_{\text{strips}}$;
   - **Charge Centroid (`CC`):** $x_{\text{CC}} = \sum_i Q_i x_i / \sum_i Q_i$;
-  - **micro-TPC (`TPC`):** linear fit to $(x_i, z_i(t_i))$ for inclined tracks (`Get_TPC`, optional `Correction_Iso`).
-- **`main_ana.C`:** Fits `h_Qind` with a bounded Landau distribution (with peak fallback to prevent negative MPV), `h_CC` and `h_TPC` residuals via `FitBoundedGaussian` (omitting ROOT's `"M"` flag to avoid Minuit status `4000` false fallbacks), and writes `summary.txt`.
+  - **micro-TPC (`TPC`):** non-singular analytical weighted least-squares fit of $x(z) = a + b z$ weighted by $1 / \sigma_x^2$ (`Get_TPC`, optional `Correction_Iso`), requiring at least `TPC_min_hit = 3` in-gap hits within `[-extra_gap_range, gap + extra_gap_range]` (`extra_gap_range = 1.5 mm`). For $\mu$-RWELL (`Setup == 1`), $v_d$ is derived directly from `10.0 / Get_Effective_Drift_Time_Slope()` and default `T0_TPC` is selected per ASIC (`197 ns` APV, `195 ns` TIGER, `215 ns` TORA; overridable via `--t0-tpc <ns>`).
+- **`main_ana.C`:** Fits `h_Qind` with a bounded Landau distribution (with peak fallback to prevent negative MPV), `h_CC` and `h_TPC` (`cluster1d_size >= 3 && cluster1d_positionTPC_X > -9000`) residuals via `FitBoundedGaussian` (omitting ROOT's `"M"` flag to avoid Minuit status `4000` false fallbacks), and `h_time0` (`0–500 ns`) with a peak-centered core Gaussian fit (`±40 ns` when `entries >= 20`). Also executes `MeasureHitTimeT0()` (double Fermi-Dirac boxcar fit to `hit_time` printed to stdout), restricts the `500 µm` CC noise efficiency guard to `iangle == 0`, and writes the 10-column `summary.txt` (including `Eff_TPC`).
   - *Expert note on spatial resolution (`h_CC`):* `h_CC` uses 100 bins over `[-2, 5] mm` (`70 µm/bin`) with `cc_min_sigma = 0.5 * bin_width = 35 µm`, clamping `summary.txt` `CCres` at `35 µm` whenever the true simulated core is narrower (`~16–25 µm`). Measure true residual widths directly from `tree` with fine (`5 µm`) binning when studying intrinsic spatial resolution.
 
 ---
@@ -320,7 +343,7 @@ PARSIFAL implements the exact quasi-static multilayer electromagnetic solution o
 
 | File | Classes / Scope | Key Symbols & Responsibilities |
 |---|---|---|
-| `Common.h` | `namespace PARSIFAL2` | Compile-time & runtime `inline` parameters: `SEED`, time window (`n_ns`, `n_ns_buffer`), view enums (`Xview=1`, `Yview=2`, `Phiview=3`), ASIC codes (`APV=0`, `TIGER=1`, `TORA=2`), physics toggles (`Bfield`, `NO_Noise`, `NO_Saturation`, `NO_FFT`, `NO_Ion_Tail`, `NO_Resistive`, `NO_Capacitive`), resistive defaults (`Resistive_sq_MOhm=75.0`, `Resistive_d1_mm=0.050`, `Resistive_eps_r1=3.5`, `Resistive_hq_mm=0.085`), `Resistive_SubStrip_Bins=8`, `TORA_shaper_order=3`, `Gaussian_Noise_APV_TIGER=false`, `Recalib_Noise=false`, `Ion_Tail_Mode=1`, `Drift_Time_Slope=100.0`, `saturation_APV=1970`, and validated getters `Get_Effective_SubStrip_Bins()`, `Get_Effective_Ion_Tail_Mode()`, `Get_Effective_Drift_Time_Slope()`. |
+| `Common.h` | `namespace PARSIFAL2` | Compile-time & runtime `inline` parameters: `SEED`, time window (`n_ns`, `n_ns_buffer`), view enums (`Xview=1`, `Yview=2`, `Phiview=3`), ASIC codes (`APV=0`, `TIGER=1`, `TORA=2`), physics toggles (`Bfield`, `NO_Noise`, `NO_Saturation`, `NO_FFT`, `NO_Ion_Tail`, `NO_Resistive`, `NO_Capacitive`), resistive defaults (`Resistive_sq_MOhm=75.0`, `Resistive_d1_mm=0.050`, `Resistive_eps_r1=3.5`, `Resistive_hq_mm=0.085`), `Resistive_SubStrip_Bins=8`, `TORA_shaper_order=3`, `Gaussian_Noise_APV_TIGER=false`, `Recalib_Noise=false`, `Ion_Tail_Mode=1`, `Drift_Time_Slope=100.0`, `T0_TPC_Override=-1.0`, `TPC_min_hit=3`, `extra_gap_range=1.5`, `saturation_APV=1970`, and validated getters `Get_Effective_SubStrip_Bins()`, `Get_Effective_Ion_Tail_Mode()`, `Get_Effective_Drift_Time_Slope()`. |
 | `ElectronicChannel.h` | `Waveform`, `ElectronicChannel` | **`Waveform`:** lightweight contiguous `std::vector<double>` replacing heap `TH1D*` with 1-based ROOT-compatible indexing (`GetNbinsX`, `GetArray`, `Reset`, `Get/Set/AddBinContent`, `FindBin`, `Fill`, `GetMaximum/Minimum/MaximumBin`, `Add`, `ToTH1D`).<br>**`ElectronicChannel`:** stores 13 per-strip `Waveform` stages (`raw`, `res`, `cur_buffer`, `cur`, `int`, `apv`, `tigE`, `tigT`, `tora`, etc.) plus `M` sub-strip `raw_sub` buffers with 32-bit `sub_active_mask` (`Fill_Time`, `Fill_Time_Sub`, `Reset`, `Reset_Time`, `Print_Time`, `Print_Time_APV/TIGER/TORA`). |
 | `Position.h` | `Position` | 4D spacetime point `(x, y, z, t)` with getters/setters and utility distance methods. |
 | `Primary.h` | `Primary` | Primary ionization cluster (`Position`, cluster ID, number of secondary electrons). |
@@ -361,7 +384,7 @@ PARSIFAL implements the exact quasi-static multilayer electromagnetic solution o
 | File | Class | Key Functions & Responsibilities |
 |---|---|---|
 | `Signal.h/.C` | `Signal` | Owns `DetectorGain`, `ElectronDrift`, `Resistive`, `Readout`. `Generate_Signal(vector<Primary*>)` executes `Gain -> Drift -> Read -> Resist -> Simulate_Electronics` in sequence; exposes `Get_Channels()`, `Integrate_Charge()`, `Update_param_TORA()`, `Clean()`. |
-| `Reconstruction.h/.C` | `Reconstruction` | `Digitize(vector<ElectronicChannel*>)` produces `Hit*` list; `Clusterize(vector<Hit*>)` builds `Cluster1D*` objects with CC and uTPC positions; `Get_TPC(Cluster1D*)` performs linear uTPC track fit; `Correction_Iso(...)` applies optional isochrone correction. |
+| `Reconstruction.h/.C` | `Reconstruction` | Constructor `Reconstruction(setup, geo, electronics = 0)` derives $\mu$-RWELL drift velocity from `Drift_Time_Slope` and selects per-ASIC `T0_TPC` (with `T0_TPC_Override`). `Digitize(vector<ElectronicChannel*>)` produces `Hit*` list; `Clusterize(vector<Hit*>)` builds `Cluster1D*` objects with CC and $\mu$TPC positions; `Get_TPC(Cluster1D*)` performs analytical WLS $x(z) = a + b z$ fit (`>= TPC_min_hit = 3` hits); `Correction_Iso(...)` applies optional isochrone correction. |
 
 ### `src/main/` & `src/Plot/` — Executables & Plotting
 
@@ -369,8 +392,10 @@ PARSIFAL implements the exact quasi-static multilayer electromagnetic solution o
 |---|---|---|
 | `Parsifal.h/.C` | `PARSIFAL` | Top-level event-loop manager (`TRandom3` at `SEED + 606`). `Initialization_rwell()` (plus `Initialization_tripleGEM()`, `Initialization_urtube()`), `Initialize_oFile()` (creates ROOT file, `TTree`, optional `apv_Qi_0..7`), `Run()` (executes `nShots` events + cleans per-event heap objects via `Clean()`), `Write_oFile()`, `Terminate()`, `FreeMemory()`, `Plot_PDF_Channels()`, `Update_param_TORA()`. |
 | `main_sim.C` | `bin/Simulate` | Entry point `main()` + `PrintUsage()` (CLI parsing), `Run_i(folder, angle)` (reads 27-column `run_list.txt`, configures and runs `PARSIFAL`), `Write_InfoSim()` (writes `info_sim_angle<deg>.txt`), `FormatDateTime()`, `FormatHMS()`, `GetElectronicsName()`. |
-| `main_ana.C` | `bin/Analysis` | Entry point `main()`, `Run_i(folder, angle, append)` (reads `run_angle<deg>.root`, fills and fits charge/cluster/residual histograms, writes `ana_angle<deg>.root` and `summary.txt`), `FitBoundedGaussian()`, `Check_File()`, `GetDataDir()`. |
-| `src/Plot/HVscan.C` | ROOT macro | Official 11-page multi-panel PDF comparison of simulated APV25 and TIGER HV scans against embedded experimental reference curves. |
+| `main_ana.C` | `bin/Analysis` | Entry point `main()`, `Run_i(folder, angle, append)` (reads `run_angle<deg>.root`, fills and fits charge/cluster/residual/`h_time0` histograms, runs `MeasureHitTimeT0()`, writes 10-column `summary.txt` incl. `Eff_TPC`), `MeasureHitTimeT0()`, `FitBoundedGaussian()`, `Check_File()`, `GetDataDir()`. |
+| `src/Plot/HVscan.C` | ROOT macro | Official 11/14-page multi-panel PDF comparison of simulated APV25, TIGER, and TORA HV scans against embedded experimental reference curves, including optional `sigma_t0` pages, low-HV filtering (`min_hv_res`), and truncated CC residual-RMS mode (`use_res_rms`). |
+| `src/Plot/AngleScan.C` | ROOT macro | Official multi-page angular scan comparison macro (`Charge`, `Size`, `Eff`, `Eff_TPC`, `CC vs uTPC` spatial resolution, `sigma_t0`, `RatioQ`). |
+| `src/Plot/compare_*_reference.py`, `plot_*.py` | Python tools | Official APV25/TIGER reference wrappers generating `HVscan`, APV `Q(t)` waveform overlays (`apv_exp_HVscan.pdf`), and full per-HV distribution matrices (`exp_HVscan_APV.pdf`, `exp_HVscan_TIGER.pdf`). |
 
 ---
 

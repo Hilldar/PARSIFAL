@@ -1,6 +1,20 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-05] - RF / AI (Official Plotting Suite Tracking & Documentation Sync)
+- Updated `.gitignore` to replace the blanket `src/Plot` ignore with `src/Plot/*` plus explicit exceptions for all official plotting macros/scripts (`HVscan.C`, `AngleScan.C`, `compare_APV_reference.py`, `compare_TIGER_reference.py`, `plot_APV_Qt.py`, `plot_APV_dists.py`, `plot_TIGER_dists.py`) and embedded experimental reference PDFs (`apv_exp_HVscan.pdf`, `exp_HVscan_APV.pdf`, `exp_HVscan_TIGER.pdf`), tracking them in git while still ignoring `src/Plot/__pycache__/` and scratch files.
+- Synchronized `README.md`, `README`, `PARSIFAL_GUIDE.md`, and `ChangeLog` with the current 27-column `run_list.txt` (282 runs), `--t0-tpc` CLI flag, 10-column `summary.txt`, calibrated Gaussian noise engine, exact `TTree` branch names, `PARSIFAL.sh` `getopts` flags, and official `src/Plot/` tool signatures.
+
+[2026-12-04] - RF / AI (HVscan.C Optional Filtering & Residual-RMS Resolution Mode)
+- Extended `src/Plot/HVscan.C` with 4 backward-compatible optional parameters (`min_hv_res`, `res_ymax`, `use_res_rms`, `hv_xmin`) plus `DetectStripPitch()` and `ComputeCCResidualRMS()` helpers to compute truncated CC residual RMS (`|dx| < max(0.5, 0.75 * pitch)`) for coarse-pitch scans and filter low-HV resolution points cleanly.
+
+[2026-12-03] - RF / AI (uTPC Reconstruction Overhaul, T0/Eff_TPC Analysis, AngleScan & APV Scan Blocks)
+- Overhauled uTPC reconstruction (`src/Common/Common.h`, `src/Reconstruction/Reconstruction.{h,C}`, `src/main/Parsifal.C`, `src/main/main_sim.C`): derived uRWELL drift velocity directly from `10.0 / Get_Effective_Drift_Time_Slope()`, added per-ASIC default `T0_TPC` (`197 ns` APV, `195 ns` TIGER, `215 ns` TORA) with runtime override `--t0-tpc <ns>` (`T0_TPC_Override = -1.0` auto, logged in `info_sim_angle<deg>.txt`), replaced `TGraphErrors::Fit("pol1")` of `z(x)` with non-singular analytical weighted least-squares `x(z) = a + b*z`, raised `TPC_min_hit` to `3` (excluding 2-hit clusters) and `extra_gap_range` to `1.5 mm`, and scaled diagnostic plot bounds dynamically to `gap`.
+- Upgraded `src/main/main_ana.C`: added `MeasureHitTimeT0()` double Fermi-Dirac boxcar diagnostic fit on `hit_time`, expanded `h_time0` to `0–500 ns` with peak-centered core Gaussian fit (`±40 ns` window when `entries >= 20`), required `cluster1d_size >= 3 && cluster1d_positionTPC_X > -9000` with `FitBoundedGaussian` on `h_TPC`, restricted the `500 um` CC noise efficiency guard to `iangle == 0`, and appended a 10th `summary.txt` column `Eff_TPC`.
+- Updated `tests/check_regression.py` to accept `>= 9` columns in `summary.txt` and refreshed `tests/baseline.json` (`TPCres` and `T0res` shifted intentionally by the uTPC/T0 reconstruction fixes; all other metrics unchanged; verified bit-for-bit deterministic on `--threads 1` and `--threads 2`).
+- Added `src/Plot/AngleScan.C` (multi-page angular scan comparison macro including CC vs uTPC resolution, `Eff_TPC`, and fastest-hit `sigma_t0`) and extended `src/Plot/HVscan.C` with 3 time-resolution pages (`Q/Gain/HV vs sigma_t0`, up to 14 pages total with simulation-only legend `leg_sim`).
+- Added APV25 drift-gap angular scan runs (`40-43`: `G = 4000`, `Drift_Gap = 1, 3, 6, 10 mm`, `1000` evt) and APV25 pitch-scan HV blocks (`260-299`: `Strip_Pitch = 0.4, 0.8, 1.2, 1.6 mm` with scaled noise `0.86, 1.0, 2.15, 2.45 fC`, `200` evt) in `run_list.txt` (`282` total numeric runs, validated with 0 errors).
+
 [2026-12-03] - RF / AI (TORA Parametric Scan Configurations & Noise Calibration Cache)
 - Added TORA 3rd-order shaper noise calibration entries for `tau = 25, 50, 250 ns` to `src/Electronics/noise_calib.txt`.
 - Added TORA parametric HV scan blocks (`60-259`, 238 total numeric runs, validated with 0 errors) in `run_list.txt` covering shaping time (`25, 50, 150, 250 ns`), gain (`2, 6, 8, 12 mV/fC`), and noise/threshold scans (`4/6 fC`, `2 sigma`, and 1,000-event `3 sigma`).
