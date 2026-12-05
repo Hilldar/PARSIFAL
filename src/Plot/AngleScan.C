@@ -1,0 +1,417 @@
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "TCanvas.h"
+#include "TGraphErrors.h"
+#include "TLegend.h"
+#include "TMultiGraph.h"
+#include "TString.h"
+#include "TStyle.h"
+#include "TSystem.h"
+
+using namespace std;
+
+// Global containers shared with Add_angle_scan helper
+TMultiGraph *mg_angQ, *mg_angS, *mg_angE, *mg_angE_tpc;
+TMultiGraph *mg_angCC, *mg_angTPC, *mg_angResCmp, *mg_angT0, *mg_angRatio;
+TLegend *leg_ang, *leg_res, *leg_eff;
+
+static string TrimStr(const string& s) {
+  size_t a = s.find_first_not_of(" \t\r\n");
+  if (a == string::npos) return "";
+  size_t b = s.find_last_not_of(" \t\r\n");
+  return s.substr(a, b - a + 1);
+}
+
+static vector<string> SplitStr(const string& s, char delim) {
+  vector<string> out;
+  stringstream ss(s);
+  string item;
+  while (getline(ss, item, delim)) {
+    string t = TrimStr(item);
+    if (!t.empty()) out.push_back(t);
+  }
+  return out;
+}
+
+// Auto-detect number of simulated events from info_sim_angle0.txt if available
+static int DetectEventCount(const TString& data_dir, int run_id, int fallback_nevt) {
+  TString info_path = Form("%s/%d/info_sim_angle0.txt", data_dir.Data(), run_id);
+  ifstream f(info_path.Data());
+  if (!f.good()) return fallback_nevt;
+  string line;
+  while (getline(f, line)) {
+    if (line.find("Number of Events") != string::npos) {
+      size_t col = line.find(':');
+      if (col != string::npos) {
+        try {
+          int n = stoi(TrimStr(line.substr(col + 1)));
+          if (n > 0) return n;
+        } catch (...) {
+        }
+      }
+    }
+  }
+  return fallback_nevt;
+}
+
+static TGraphErrors* MakeStyledGraph(int n, const double* x, const double* y,
+                                     const double* ex, const double* ey,
+                                     int color, int marker_style = 20, int line_style = 1) {
+  TGraphErrors* g = new TGraphErrors(n, x, y, ex, ey);
+  g->SetLineColor(color);
+  g->SetLineStyle(line_style);
+  g->SetLineWidth(2);
+  g->SetMarkerStyle(marker_style);
+  g->SetMarkerSize(1.2);
+  g->SetMarkerColor(color);
+  return g;
+}
+
+struct AngleBounds {
+  double ang_min = 1e9, ang_max = -1e9;
+  double q_max = 0.0, s_max = 0.0, cc_max = 0.0, tpc_max = 0.0, t0_max = 0.0;
+  bool has_eff_tpc = false;
+};
+
+static bool Add_angle_scan(int run_id, int n_evt_override,
+                           int color, int marker_style, int open_marker,
+                           const string& label, const TString& data_dir,
+                           AngleBounds& bounds) {
+  TString filename = Form("%s/%d/summary.txt", data_dir.Data(), run_id);
+  ifstream file(filename.Data());
+  if (!file.good()) {
+    cout << "WARNING: missing " << filename << ", skipping run " << run_id << endl;
+    return false;
+  }
+
+  int n_evt = (n_evt_override > 0) ? n_evt_override : DetectEventCount(data_dir, run_id, 1000);
+  cout << "---------------------" << endl;
+  cout << label << " (run " << run_id << ", nEvt=" << n_evt << ")" << endl;
+
+  vector<double> v_ang, v_eang;
+  vector<double> v_ang_tpc, v_eang_tpc;
+  vector<double> v_q, v_eq, v_s, v_es, v_e, v_ee, v_etpc_eff, v_eetpc_eff;
+  vector<double> v_cc, v_ecc, v_tpc, v_etpc, v_t0, v_et0, v_rat, v_erat;
+  bool run_has_eff_tpc = false;
+  const int kMinTpcEvents = 20;
+
+  string line;
+  while (getline(file, line)) {
+    string trimmed = TrimStr(line);
+    if (trimmed.empty() || trimmed[0] == '#') continue;
+    istringstream iss(trimmed);
+    float Angle, Qind_MPV, Qread, RatioQ, Size, CCres, TPCres, T0res, Eff;
+    if (!(iss >> Angle >> Qind_MPV >> Qread >> RatioQ >> Size >> CCres >> TPCres >> T0res >> Eff)) {
+      continue;
+    }
+    float Eff_TPC = -1.0f;
+    if (iss >> Eff_TPC) {
+      run_has_eff_tpc = true;
+      bounds.has_eff_tpc = true;
+    }
+    const int n_tpc_est = (Eff_TPC >= 0.0f) ? static_cast<int>(round(Eff_TPC * n_evt)) : -1;
+    const bool tpc_stat_ok = (n_tpc_est < 0 || n_tpc_est >= kMinTpcEvents);
+
+    cout << "  Angle=" << setw(2) << fixed << setprecision(0) << Angle << " deg"
+         << "  Q=" << setprecision(2) << Qread << " fC"
+         << "  S=" << setprecision(3) << Size
+         << "  CC=" << setprecision(1) << CCres << " um"
+         << "  uTPC=" << setprecision(1) << TPCres << " um"
+         << "  T0res=" << setprecision(1) << T0res << " ns"
+         << "  Eff=" << setprecision(3) << Eff;
+    if (Eff_TPC >= 0.0f) {
+      cout << "  Eff_uTPC=" << setprecision(3) << Eff_TPC
+           << " (N_uTPC=" << n_tpc_est << (tpc_stat_ok ? "" : ", skipped") << ")";
+    }
+    cout << endl;
+
+    v_ang.push_back(Angle);
+    v_eang.push_back(0.0);
+    v_q.push_back(Qread);
+    v_eq.push_back(Qread * 0.05);
+    v_s.push_back(Size);
+    v_es.push_back(Size * 0.05);
+    v_e.push_back(Eff);
+    v_ee.push_back(sqrt(max(Eff * (1.0f - Eff), 0.0f) / n_evt));
+    if (Eff_TPC >= 0.0f) {
+      v_etpc_eff.push_back(Eff_TPC);
+      v_eetpc_eff.push_back(sqrt(max(Eff_TPC * (1.0f - Eff_TPC), 0.0f) / n_evt));
+    }
+    v_cc.push_back(CCres);
+    v_ecc.push_back(CCres * 0.05);
+    if (tpc_stat_ok) {
+      v_ang_tpc.push_back(Angle);
+      v_eang_tpc.push_back(0.0);
+      v_tpc.push_back(TPCres);
+      v_etpc.push_back(TPCres * 0.05);
+      bounds.tpc_max = max(bounds.tpc_max, static_cast<double>(TPCres));
+    }
+    v_t0.push_back(T0res);
+    v_et0.push_back(T0res / sqrt(2.0 * max(n_evt, 1)));
+    v_rat.push_back(RatioQ);
+    v_erat.push_back(RatioQ * 0.05);
+
+    bounds.ang_min = min(bounds.ang_min, static_cast<double>(Angle));
+    bounds.ang_max = max(bounds.ang_max, static_cast<double>(Angle));
+    bounds.q_max   = max(bounds.q_max, static_cast<double>(Qread));
+    bounds.s_max   = max(bounds.s_max, static_cast<double>(Size));
+    bounds.cc_max  = max(bounds.cc_max, static_cast<double>(CCres));
+    bounds.t0_max  = max(bounds.t0_max, static_cast<double>(T0res));
+  }
+
+  int n = static_cast<int>(v_ang.size());
+  if (n == 0) {
+    cout << "ERROR: no valid rows in " << filename << endl;
+    return false;
+  }
+
+  TGraphErrors* g_q = MakeStyledGraph(n, v_ang.data(), v_q.data(), v_eang.data(), v_eq.data(), color, marker_style);
+  mg_angQ->Add(g_q);
+  mg_angS->Add(MakeStyledGraph(n, v_ang.data(), v_s.data(), v_eang.data(), v_es.data(), color, marker_style));
+
+  TGraphErrors* g_e = MakeStyledGraph(n, v_ang.data(), v_e.data(), v_eang.data(), v_ee.data(), color, marker_style, 1);
+  mg_angE->Add(g_e);
+  leg_eff->AddEntry(g_e, Form("%s (Total)", label.c_str()), "lp");
+  if (run_has_eff_tpc && static_cast<int>(v_etpc_eff.size()) == n) {
+    TGraphErrors* g_etpc = MakeStyledGraph(n, v_ang.data(), v_etpc_eff.data(), v_eang.data(), v_eetpc_eff.data(), color, open_marker, 2);
+    mg_angE->Add(g_etpc);
+    mg_angE_tpc->Add(MakeStyledGraph(n, v_ang.data(), v_etpc_eff.data(), v_eang.data(), v_eetpc_eff.data(), color, marker_style, 1));
+    leg_eff->AddEntry(g_etpc, Form("%s (#muTPC)", label.c_str()), "lp");
+  }
+
+  TGraphErrors* g_cc = MakeStyledGraph(n, v_ang.data(), v_cc.data(), v_eang.data(), v_ecc.data(), color, marker_style, 1);
+  mg_angCC->Add(g_cc);
+  mg_angResCmp->Add(g_cc);
+
+  mg_angT0->Add(MakeStyledGraph(n, v_ang.data(), v_t0.data(), v_eang.data(), v_et0.data(), color, marker_style));
+  mg_angRatio->Add(MakeStyledGraph(n, v_ang.data(), v_rat.data(), v_eang.data(), v_erat.data(), color, marker_style));
+
+  leg_ang->AddEntry(g_q, label.c_str(), "lp");
+  leg_res->AddEntry(g_cc, Form("%s (CC)", label.c_str()), "lp");
+  const int n_tpc_pts = static_cast<int>(v_ang_tpc.size());
+  if (n_tpc_pts > 0) {
+    TGraphErrors* g_tpc = MakeStyledGraph(n_tpc_pts, v_ang_tpc.data(), v_tpc.data(), v_eang_tpc.data(), v_etpc.data(), color, open_marker, 2);
+    mg_angTPC->Add(MakeStyledGraph(n_tpc_pts, v_ang_tpc.data(), v_tpc.data(), v_eang_tpc.data(), v_etpc.data(), color, marker_style, 1));
+    mg_angResCmp->Add(g_tpc);
+    leg_res->AddEntry(g_tpc, Form("%s (#muTPC)", label.c_str()), "lp");
+  }
+  return true;
+}
+
+static void StyleMultiGraph(TMultiGraph* mg, const char* title,
+                            const char* xtitle, const char* ytitle,
+                            double xmin, double xmax, double ymin, double ymax) {
+  mg->SetTitle(Form("%s;%s;%s", title, xtitle, ytitle));
+  mg->Draw("APL");
+  mg->GetXaxis()->SetLimits(xmin, xmax);
+  mg->GetXaxis()->SetRangeUser(xmin, xmax);
+  mg->GetYaxis()->SetRangeUser(ymin, ymax);
+  mg->GetXaxis()->SetNdivisions(510);
+  mg->GetYaxis()->SetNdivisions(510);
+  mg->GetYaxis()->SetTitleOffset(1.35);
+}
+
+static void DrawPage(TCanvas* c1, TMultiGraph* mg, TLegend* leg, const char* title,
+                     const char* xtitle, const char* ytitle,
+                     double xmin, double xmax, double ymin, double ymax,
+                     const TString& pdf_arg,
+                     double lx1 = 0.14, double ly1 = 0.72, double lx2 = 0.54, double ly2 = 0.88) {
+  c1->Clear();
+  c1->SetGrid();
+  StyleMultiGraph(mg, title, xtitle, ytitle, xmin, xmax, ymin, ymax);
+  leg->SetX1NDC(lx1);
+  leg->SetY1NDC(ly1);
+  leg->SetX2NDC(lx2);
+  leg->SetY2NDC(ly2);
+  leg->Draw();
+  c1->Modified();
+  c1->Update();
+  c1->SaveAs(pdf_arg, "pdf");
+}
+
+// Run from repository root or from src/Plot/:
+//   Single run angle scan:
+//     root -l -b -q 'src/Plot/AngleScan.C("36:APV G=5000")'
+//     root -l -b -q 'src/Plot/AngleScan.C("36:APV G=5000", "run36_APV")'
+//   Overlay multiple runs (semicolon-separated "runID[:label[:rootColor]]"):
+//     root -l -b -q 'src/Plot/AngleScan.C("36:APV G=5000;19:TIGER G=5000", "APV_vs_TIGER")'
+void AngleScan(TString scans = "36:Run 36 (APV G=5000)",
+               TString tag = "",
+               TString data_dir = "",
+               TString out_dir = "",
+               int n_evt_err = 0) {
+  gStyle->SetOptStat(0);
+
+  // Auto-detect data/ and pdf/ directories whether invoked from repo root or src/Plot/
+  if (data_dir.IsNull()) {
+    data_dir = (gSystem->AccessPathName("data") == 0) ? "data" : "../../data";
+  }
+  if (out_dir.IsNull()) {
+    out_dir = (gSystem->AccessPathName("data") == 0) ? "pdf" : "../../pdf";
+  }
+  gSystem->mkdir(out_dir.Data(), kTRUE);
+
+  mg_angQ      = new TMultiGraph();
+  mg_angS      = new TMultiGraph();
+  mg_angE      = new TMultiGraph();
+  mg_angE_tpc  = new TMultiGraph();
+  mg_angCC     = new TMultiGraph();
+  mg_angTPC    = new TMultiGraph();
+  mg_angResCmp = new TMultiGraph();
+  mg_angT0     = new TMultiGraph();
+  mg_angRatio  = new TMultiGraph();
+
+  leg_ang = new TLegend(0.14, 0.72, 0.54, 0.88);
+  leg_ang->SetBorderSize(1);
+  leg_ang->SetFillColor(0);
+
+  leg_res = new TLegend(0.14, 0.64, 0.54, 0.88);
+  leg_res->SetBorderSize(1);
+  leg_res->SetFillColor(0);
+
+  leg_eff = new TLegend(0.50, 0.14, 0.88, 0.40);
+  leg_eff->SetBorderSize(1);
+  leg_eff->SetFillColor(0);
+
+  const int palette[]      = {kRed + 1, kBlue + 1, kGreen + 2, kMagenta + 1, kOrange + 7, kCyan + 2};
+  const int markers[]      = {20, 21, 22, 23, 33, 34};
+  const int open_markers[] = {24, 25, 26, 32, 27, 28};
+
+  vector<string> entries = SplitStr(scans.Data(), ';');
+  AngleBounds bounds;
+  int added = 0;
+  int first_run = -1;
+
+  for (size_t i = 0; i < entries.size(); ++i) {
+    vector<string> parts = SplitStr(entries[i], ':');
+    if (parts.empty()) continue;
+    int run_id = stoi(parts[0]);
+    if (first_run < 0) first_run = run_id;
+    string label = (parts.size() >= 2 && !parts[1].empty()) ? parts[1] : Form("Run %d", run_id);
+    int color = (parts.size() >= 3 && !parts[2].empty()) ? stoi(parts[2]) : palette[i % 6];
+    int marker = markers[i % 6];
+    int open_m = open_markers[i % 6];
+    if (Add_angle_scan(run_id, n_evt_err, color, marker, open_m, label, data_dir, bounds)) {
+      added++;
+    }
+  }
+
+  if (added == 0) {
+    cerr << "ERROR: no valid angle scan data loaded." << endl;
+    return;
+  }
+
+  if (tag.IsNull()) {
+    tag = (entries.size() == 1 && first_run >= 0) ? Form("run%d", first_run) : "cmp";
+  }
+
+  // Use two columns in paired legends when overlaying more than 2 scans
+  if (added > 2) {
+    leg_res->SetNColumns(2);
+    leg_eff->SetNColumns(2);
+  }
+
+  double xmin = max(-2.0, bounds.ang_min - 2.0);
+  double xmax = bounds.ang_max + 2.0;
+  double q_ymax   = max(100.0, ceil(bounds.q_max * 1.25 / 10.0) * 10.0);
+  double s_ymax   = max(6.0, ceil(bounds.s_max * 1.25));
+  double cc_ymax  = max(100.0, ceil(bounds.cc_max * 1.25 / 50.0) * 50.0);
+  double tpc_ymax = max(100.0, ceil(bounds.tpc_max * 1.25 / 50.0) * 50.0);
+  double res_ymax = max(cc_ymax, tpc_ymax);
+  double t0_ymax  = max(15.0, ceil(bounds.t0_max * 1.35 / 5.0) * 5.0);
+
+  TString out_pdf = Form("%s/AngleScan_%s.pdf", out_dir.Data(), tag.Data());
+
+  // Page 1: 3x2 summary canvas (Charge, Size, Efficiency Total vs uTPC,
+  // Spatial Resolution CC vs uTPC, Time Resolution sigma_t0, Charge Ratio)
+  TCanvas* c_sum = new TCanvas("c_sum", "Angle Scan Summary", 1500, 900);
+  c_sum->Divide(3, 2);
+
+  c_sum->cd(1);
+  gPad->SetLeftMargin(0.14);
+  gPad->SetGrid();
+  StyleMultiGraph(mg_angQ, "Cluster Charge vs Angle", "Angle [deg]", "Cluster Charge [fC]", xmin, xmax, 0.0, q_ymax);
+  leg_ang->SetX1NDC(0.16); leg_ang->SetY1NDC(0.70); leg_ang->SetX2NDC(0.58); leg_ang->SetY2NDC(0.88);
+  leg_ang->Draw();
+
+  c_sum->cd(2);
+  gPad->SetLeftMargin(0.14);
+  gPad->SetGrid();
+  StyleMultiGraph(mg_angS, "Cluster Size vs Angle", "Angle [deg]", "Cluster Size [strips]", xmin, xmax, 0.0, s_ymax);
+
+  c_sum->cd(3);
+  gPad->SetLeftMargin(0.14);
+  gPad->SetGrid();
+  StyleMultiGraph(mg_angE, bounds.has_eff_tpc ? "Efficiency (Total vs #muTPC) vs Angle" : "Efficiency vs Angle",
+                  "Angle [deg]", "Efficiency", xmin, xmax, 0.0, 1.12);
+  if (bounds.has_eff_tpc) {
+    leg_eff->SetX1NDC(0.38); leg_eff->SetY1NDC(0.22); leg_eff->SetX2NDC(0.89); leg_eff->SetY2NDC(0.44);
+    leg_eff->Draw();
+  }
+
+  c_sum->cd(4);
+  gPad->SetLeftMargin(0.14);
+  gPad->SetGrid();
+  StyleMultiGraph(mg_angResCmp, "Spatial Resolution (CC vs #muTPC) vs Angle", "Angle [deg]", "Spatial Resolution [#mum]", xmin, xmax, 0.0, res_ymax);
+  leg_res->SetX1NDC(0.16); leg_res->SetY1NDC(0.68); leg_res->SetX2NDC(0.86); leg_res->SetY2NDC(0.88);
+  leg_res->Draw();
+
+  c_sum->cd(5);
+  gPad->SetLeftMargin(0.14);
+  gPad->SetGrid();
+  StyleMultiGraph(mg_angT0, "Time Resolution (Fastest Hit #sigma_{t0}) vs Angle", "Angle [deg]", "Time Resolution [ns]", xmin, xmax, 0.0, t0_ymax);
+
+  c_sum->cd(6);
+  gPad->SetLeftMargin(0.14);
+  gPad->SetGrid();
+  StyleMultiGraph(mg_angRatio, "Charge Ratio (Q_{read}/Q_{ind}) vs Angle", "Angle [deg]", "Q_{read} / Q_{ind}", xmin, xmax, 0.0, 1.10);
+
+  c_sum->Modified();
+  c_sum->Update();
+  c_sum->SaveAs(out_pdf + "(", "pdf");
+
+  // Individual full-size pages
+  TCanvas* c1 = new TCanvas("c1", "Angle Scan", 900, 650);
+  c1->SetLeftMargin(0.13);
+  c1->SetGrid();
+
+  DrawPage(c1, mg_angQ, leg_ang, "Cluster Charge vs Angle",
+           "Angle [deg]", "Cluster Charge [fC]", xmin, xmax, 0.0, q_ymax, out_pdf,
+           0.15, 0.72, 0.50, 0.88);
+  DrawPage(c1, mg_angS, leg_ang, "Cluster Size vs Angle",
+           "Angle [deg]", "Cluster Size [strips]", xmin, xmax, 0.0, s_ymax, out_pdf,
+           0.15, 0.72, 0.50, 0.88);
+  DrawPage(c1, mg_angE, bounds.has_eff_tpc ? leg_eff : leg_ang,
+           bounds.has_eff_tpc ? "Efficiency (Total vs #muTPC) vs Angle" : "Efficiency vs Angle",
+           "Angle [deg]", "Efficiency", xmin, xmax, 0.0, 1.12, out_pdf,
+           0.40, 0.22, 0.88, 0.44);
+  if (bounds.has_eff_tpc) {
+    DrawPage(c1, mg_angE_tpc, leg_ang, "#muTPC Efficiency (Eff #times N_{#muTPC}/N_{sig}) vs Angle",
+             "Angle [deg]", "#muTPC Efficiency", xmin, xmax, 0.0, 1.12, out_pdf,
+             0.54, 0.22, 0.88, 0.40);
+  }
+  DrawPage(c1, mg_angResCmp, leg_res, "Spatial Resolution (CC vs #muTPC) vs Angle",
+           "Angle [deg]", "Spatial Resolution [#mum]", xmin, xmax, 0.0, res_ymax, out_pdf,
+           0.14, 0.68, 0.84, 0.88);
+  DrawPage(c1, mg_angCC, leg_ang, "Spatial Resolution (CC) vs Angle",
+           "Angle [deg]", "CC Resolution [#mum]", xmin, xmax, 0.0, cc_ymax, out_pdf,
+           0.14, 0.72, 0.50, 0.88);
+  DrawPage(c1, mg_angTPC, leg_ang, "Spatial Resolution (#muTPC) vs Angle",
+           "Angle [deg]", "#muTPC Resolution [#mum]", xmin, xmax, 0.0, tpc_ymax, out_pdf,
+           0.14, 0.72, 0.50, 0.88);
+  DrawPage(c1, mg_angT0, leg_ang, "Time Resolution (Fastest Hit #sigma_{t0}) vs Angle",
+           "Angle [deg]", "Time Resolution [ns]", xmin, xmax, 0.0, t0_ymax, out_pdf,
+           0.52, 0.72, 0.88, 0.88);
+  DrawPage(c1, mg_angRatio, leg_ang, "Charge Ratio (Q_{read}/Q_{ind}) vs Angle",
+           "Angle [deg]", "Q_{read} / Q_{ind}", xmin, xmax, 0.0, 1.10, out_pdf + ")",
+           0.52, 0.14, 0.88, 0.32);
+
+  cout << "Saved: " << out_pdf << endl;
+}

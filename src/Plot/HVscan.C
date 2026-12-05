@@ -8,19 +8,22 @@
 #include <vector>
 
 #include "TCanvas.h"
+#include "TFile.h"
 #include "TGraphErrors.h"
+#include "TH1D.h"
 #include "TLegend.h"
 #include "TMultiGraph.h"
 #include "TString.h"
 #include "TSystem.h"
+#include "TTree.h"
 
 using namespace std;
 
 // Global containers shared with Add_scan helpers
-TMultiGraph *mg_QS, *mg_QE, *mg_QR;
-TMultiGraph *mg_gainQ, *mg_gainS, *mg_gainE, *mg_gainR;
-TMultiGraph *mg_hvQ, *mg_hvS, *mg_hvE, *mg_hvR;
-TLegend *leg;
+TMultiGraph *mg_QS, *mg_QE, *mg_QR, *mg_QT;
+TMultiGraph *mg_gainQ, *mg_gainS, *mg_gainE, *mg_gainR, *mg_gainT;
+TMultiGraph *mg_hvQ, *mg_hvS, *mg_hvE, *mg_hvR, *mg_hvT;
+TLegend *leg, *leg_sim;
 
 // Experimental reference datasets
 const int kSizeAPV = 10;
@@ -101,6 +104,47 @@ static int DetectEventCount(const TString& data_dir, int run_id, int fallback_ne
   return fallback_nevt;
 }
 
+// Auto-detect strip pitch [mm] from info_sim_angle0.txt if available
+static double DetectStripPitch(const TString& data_dir, int run_id, double fallback_pitch) {
+  TString info_path = Form("%s/%d/info_sim_angle0.txt", data_dir.Data(), run_id);
+  ifstream f(info_path.Data());
+  if (!f.good()) return fallback_pitch;
+  string line;
+  while (getline(f, line)) {
+    if (line.find("Strip Pitch") != string::npos) {
+      size_t col = line.find(':');
+      if (col != string::npos) {
+        try {
+          double p = stod(TrimStr(line.substr(col + 1)));
+          if (p > 0.0) return p;
+        } catch (...) {
+        }
+      }
+    }
+  }
+  return fallback_pitch;
+}
+
+// Compute truncated Charge-Centroid residual RMS [um] within |dx| < max(0.5, 0.75 * pitch) mm
+// to capture non-Gaussian S-curve/1-strip tails on coarse-pitch strips without far-away noise outliers
+static bool ComputeCCResidualRMS(const TString& data_dir, int run_id, double& rms_um, double& err_um, int min_entries = 35) {
+  TString root_path = Form("%s/%d/run_angle0.root", data_dir.Data(), run_id);
+  TFile f(root_path.Data(), "READ");
+  if (f.IsZombie()) return false;
+  TTree* t = dynamic_cast<TTree*>(f.Get("tree"));
+  if (!t || t->GetEntries() <= 0) return false;
+  const double pitch = DetectStripPitch(data_dir, run_id, 0.4);
+  const double cut_mm = max(0.5, 0.75 * pitch);
+  TH1D h("h_cc_rms_tmp", "", 400, -cut_mm, cut_mm);
+  TString cut = Form("cluster1d_size>0 && cluster1d_type==1 && cluster1d_high_Q && "
+                     "abs(cluster1d_positionCC_X-0.5*(ionio_posF[0]+ionio_posI[0]))<%f", cut_mm);
+  t->Draw("cluster1d_positionCC_X-0.5*(ionio_posI[0]+ionio_posF[0])>>h_cc_rms_tmp", cut, "goff");
+  if (h.GetEntries() < min_entries) return false;
+  rms_um = h.GetRMS() * 1000.0;
+  err_um = h.GetRMSError() * 1000.0;
+  return true;
+}
+
 static TGraphErrors* MakeStyledGraph(int n, const double* x, const double* y,
                                      const double* ex, const double* ey,
                                      int color, int marker_style = 20) {
@@ -119,11 +163,16 @@ static void Add_scan_runs(const vector<int>& runs,
                           const double* e_exp, const double* r_exp,
                           int n_ref, int n_evt_override,
                           int color, int marker_style,
-                          const string& legenda, const TString& data_dir) {
+                          const string& legenda, const TString& data_dir,
+                          double& t0_max,
+                          double min_hv_res = 0.0,
+                          bool use_res_rms = false) {
   cout << "---------------------" << endl;
   cout << legenda << endl;
   vector<double> v_g, v_eg, v_hv, v_ehv;
-  vector<double> v_q, v_s, v_e, v_r, v_eq, v_es, v_ee, v_er;
+  vector<double> v_q, v_s, v_e, v_eq, v_es, v_ee;
+  vector<double> v_rq, v_req, v_rg, v_reg, v_rhv, v_rehv, v_r, v_er;
+  vector<double> v_tq, v_teq, v_tg, v_teg, v_thv, v_tehv, v_t0, v_et0;
 
   double sum_q_rel2 = 0.0, sum_s2 = 0.0, sum_e2 = 0.0, sum_r2 = 0.0;
   int n_q_rel = 0, n_pts = 0;
@@ -147,6 +196,7 @@ static void Add_scan_runs(const vector<int>& runs,
          << "  Q=" << setprecision(2) << Qread
          << "  S=" << setprecision(3) << Size
          << "  R=" << setprecision(1) << CCres
+         << "  T0=" << setprecision(1) << T0res << " ns"
          << "  E=" << setprecision(3) << Eff << endl;
 
     v_g.push_back(g_ref[idx]);
@@ -159,8 +209,36 @@ static void Add_scan_runs(const vector<int>& runs,
     v_es.push_back(Size * 0.05);
     v_e.push_back(Eff);
     v_ee.push_back(sqrt(max(Eff * (1.0f - Eff), 0.0f) / n_evt));
-    v_r.push_back(CCres);
-    v_er.push_back(0.05 * CCres);
+    if (hv_ref[idx] >= min_hv_res) {
+      double res_val = CCres;
+      double res_err = 0.05 * CCres;
+      bool res_ok = true;
+      if (use_res_rms) {
+        res_ok = ComputeCCResidualRMS(data_dir, i_run, res_val, res_err);
+      }
+      if (res_ok) {
+        v_rq.push_back(Qread);
+        v_req.push_back(Qread * 0.05);
+        v_rg.push_back(g_ref[idx]);
+        v_reg.push_back(0.0);
+        v_rhv.push_back(hv_ref[idx]);
+        v_rehv.push_back(0.0);
+        v_r.push_back(res_val);
+        v_er.push_back(res_err);
+      }
+    }
+
+    if (Eff > 0.0f && T0res > 0.0f) {
+      v_tq.push_back(Qread);
+      v_teq.push_back(Qread * 0.05);
+      v_tg.push_back(g_ref[idx]);
+      v_teg.push_back(0.0);
+      v_thv.push_back(hv_ref[idx]);
+      v_tehv.push_back(0.0);
+      v_t0.push_back(T0res);
+      v_et0.push_back(T0res / sqrt(2.0 * max(n_evt, 1)));
+      t0_max = max(t0_max, static_cast<double>(T0res));
+    }
 
     if (q_exp && s_exp && e_exp && r_exp) {
       if (q_exp[idx] > 0) {
@@ -192,15 +270,28 @@ static void Add_scan_runs(const vector<int>& runs,
   TGraphErrors* g_QS = MakeStyledGraph(n, v_q.data(), v_s.data(), v_eq.data(), v_es.data(), color, marker_style);
   mg_QS->Add(g_QS);
   mg_QE->Add(MakeStyledGraph(n, v_q.data(), v_e.data(), v_eq.data(), v_ee.data(), color, marker_style));
-  mg_QR->Add(MakeStyledGraph(n, v_q.data(), v_r.data(), v_eq.data(), v_er.data(), color, marker_style));
   mg_gainQ->Add(MakeStyledGraph(n, v_g.data(), v_q.data(), v_eg.data(), v_eq.data(), color, marker_style));
   mg_gainS->Add(MakeStyledGraph(n, v_g.data(), v_s.data(), v_eg.data(), v_es.data(), color, marker_style));
   mg_gainE->Add(MakeStyledGraph(n, v_g.data(), v_e.data(), v_eg.data(), v_ee.data(), color, marker_style));
-  mg_gainR->Add(MakeStyledGraph(n, v_g.data(), v_r.data(), v_eg.data(), v_er.data(), color, marker_style));
   mg_hvQ->Add(MakeStyledGraph(n, v_hv.data(), v_q.data(), v_ehv.data(), v_eq.data(), color, marker_style));
   mg_hvS->Add(MakeStyledGraph(n, v_hv.data(), v_s.data(), v_ehv.data(), v_es.data(), color, marker_style));
   mg_hvE->Add(MakeStyledGraph(n, v_hv.data(), v_e.data(), v_ehv.data(), v_ee.data(), color, marker_style));
-  mg_hvR->Add(MakeStyledGraph(n, v_hv.data(), v_r.data(), v_ehv.data(), v_er.data(), color, marker_style));
+
+  int nr = static_cast<int>(v_r.size());
+  if (nr > 0) {
+    mg_QR->Add(MakeStyledGraph(nr, v_rq.data(), v_r.data(), v_req.data(), v_er.data(), color, marker_style));
+    mg_gainR->Add(MakeStyledGraph(nr, v_rg.data(), v_r.data(), v_reg.data(), v_er.data(), color, marker_style));
+    mg_hvR->Add(MakeStyledGraph(nr, v_rhv.data(), v_r.data(), v_rehv.data(), v_er.data(), color, marker_style));
+  }
+
+  int nt = static_cast<int>(v_t0.size());
+  if (nt > 0) {
+    TGraphErrors* g_QT = MakeStyledGraph(nt, v_tq.data(), v_t0.data(), v_teq.data(), v_et0.data(), color, marker_style);
+    mg_QT->Add(g_QT);
+    mg_gainT->Add(MakeStyledGraph(nt, v_tg.data(), v_t0.data(), v_teg.data(), v_et0.data(), color, marker_style));
+    mg_hvT->Add(MakeStyledGraph(nt, v_thv.data(), v_t0.data(), v_tehv.data(), v_et0.data(), color, marker_style));
+    leg_sim->AddEntry(g_QT, legenda.c_str(), "lp");
+  }
 
   leg->AddEntry(g_QS, legenda.c_str(), "lp");
 }
@@ -208,7 +299,9 @@ static void Add_scan_runs(const vector<int>& runs,
 static void DrawPage(TCanvas* c1, TMultiGraph* mg, const char* title,
                      const char* xtitle, const char* ytitle,
                      double xmin, double xmax, double ymin, double ymax,
-                     const TString& pdf_arg, bool legend_left = false) {
+                     const TString& pdf_arg, bool legend_left = false,
+                     TLegend* active_leg = nullptr) {
+  if (!active_leg) active_leg = leg;
   mg->Draw("APL");
   mg->GetXaxis()->SetLimits(xmin, xmax);
   mg->GetXaxis()->SetRangeUser(xmin, xmax);
@@ -219,13 +312,13 @@ static void DrawPage(TCanvas* c1, TMultiGraph* mg, const char* title,
   mg->GetXaxis()->SetNdivisions(16);
   mg->GetYaxis()->SetNdivisions(16);
   if (legend_left) {
-    leg->SetX1NDC(0.13);
-    leg->SetX2NDC(0.51);
+    active_leg->SetX1NDC(0.13);
+    active_leg->SetX2NDC(0.51);
   } else {
-    leg->SetX1NDC(0.50);
-    leg->SetX2NDC(0.88);
+    active_leg->SetX1NDC(0.50);
+    active_leg->SetX2NDC(0.88);
   }
-  leg->Draw();
+  active_leg->Draw();
   c1->Modified();
   c1->Update();
   c1->SaveAs(pdf_arg, "pdf");
@@ -245,7 +338,11 @@ void HVscan(TString mode = "APV",
             TString data_dir = "",
             TString out_dir = "",
             int n_evt_err = 0,
-            bool plot_exp = true) {
+            bool plot_exp = true,
+            double min_hv_res = 0.0,
+            double res_ymax = 400.0,
+            bool use_res_rms = false,
+            double hv_xmin = 380.0) {
   mode.ToUpper();
   // Disable experimental data overlay automatically when no exp dataset exists (TORA)
   if (mode == "TORA") plot_exp = false;
@@ -264,16 +361,19 @@ void HVscan(TString mode = "APV",
   mg_QS = new TMultiGraph();
   mg_QE = new TMultiGraph();
   mg_QR = new TMultiGraph();
+  mg_QT = new TMultiGraph();
   mg_gainQ = new TMultiGraph();
   mg_gainS = new TMultiGraph();
   mg_gainE = new TMultiGraph();
   mg_gainR = new TMultiGraph();
+  mg_gainT = new TMultiGraph();
   mg_hvQ = new TMultiGraph();
   mg_hvS = new TMultiGraph();
   mg_hvE = new TMultiGraph();
   mg_hvR = new TMultiGraph();
+  mg_hvT = new TMultiGraph();
 
-  // Parse scan specs upfront to size the legend cleanly
+  // Parse scan specs upfront to size the legends cleanly
   if (scans.IsNull()) {
     if (mode == "APV") {
       scans = "30-39:Simulated data - APV (30-39)";
@@ -289,6 +389,10 @@ void HVscan(TString mode = "APV",
   leg = new TLegend(0.50, leg_y1, 0.88, 0.88);
   leg->SetFillColorAlpha(kWhite, 0.85);
 
+  double leg_sim_y1 = max(0.58, 0.88 - 0.055 * max(1, static_cast<int>(scan_specs.size())));
+  leg_sim = new TLegend(0.50, leg_sim_y1, 0.88, 0.88);
+  leg_sim->SetFillColorAlpha(kWhite, 0.85);
+
   const double *g_ref = nullptr, *hv_ref = nullptr;
   const double *q_exp = nullptr, *s_exp = nullptr, *e_exp = nullptr, *r_exp = nullptr;
   int n_ref = 0;
@@ -302,15 +406,26 @@ void HVscan(TString mode = "APV",
       TGraphErrors* g_QS_exp = MakeStyledGraph(kSizeAPV, q_exp_apv, s_exp_apv, eq_exp_apv, es_exp_apv, kBlack, 20);
       mg_QS->Add(g_QS_exp);
       mg_QE->Add(MakeStyledGraph(kSizeAPV, q_exp_apv, e_exp_apv, eq_exp_apv, ee_exp_apv, kBlack, 20));
-      mg_QR->Add(MakeStyledGraph(kSizeAPV, q_exp_apv, r_exp_apv, eq_exp_apv, er_exp_apv, kBlack, 20));
       mg_gainQ->Add(MakeStyledGraph(kSizeAPV, g_exp_apv, q_exp_apv, eg_apv, eq_exp_apv, kBlack, 20));
       mg_gainS->Add(MakeStyledGraph(kSizeAPV, g_exp_apv, s_exp_apv, eg_apv, es_exp_apv, kBlack, 20));
       mg_gainE->Add(MakeStyledGraph(kSizeAPV, g_exp_apv, e_exp_apv, eg_apv, ee_exp_apv, kBlack, 20));
-      mg_gainR->Add(MakeStyledGraph(kSizeAPV, g_exp_apv, r_exp_apv, eg_apv, er_exp_apv, kBlack, 20));
       mg_hvQ->Add(MakeStyledGraph(kSizeAPV, hv_exp_apv, q_exp_apv, ehv_exp_apv, eq_exp_apv, kBlack, 20));
       mg_hvS->Add(MakeStyledGraph(kSizeAPV, hv_exp_apv, s_exp_apv, ehv_exp_apv, es_exp_apv, kBlack, 20));
       mg_hvE->Add(MakeStyledGraph(kSizeAPV, hv_exp_apv, e_exp_apv, ehv_exp_apv, ee_exp_apv, kBlack, 20));
-      mg_hvR->Add(MakeStyledGraph(kSizeAPV, hv_exp_apv, r_exp_apv, ehv_exp_apv, er_exp_apv, kBlack, 20));
+      vector<double> erq, ereq, erg, ereg, erhv, erehv, err, erer;
+      for (int i = 0; i < kSizeAPV; i++) {
+        if (hv_exp_apv[i] < min_hv_res) continue;
+        erq.push_back(q_exp_apv[i]); ereq.push_back(eq_exp_apv[i]);
+        erg.push_back(g_exp_apv[i]); ereg.push_back(eg_apv[i]);
+        erhv.push_back(hv_exp_apv[i]); erehv.push_back(ehv_exp_apv[i]);
+        err.push_back(r_exp_apv[i]); erer.push_back(er_exp_apv[i]);
+      }
+      if (!err.empty()) {
+        int nr_exp = static_cast<int>(err.size());
+        mg_QR->Add(MakeStyledGraph(nr_exp, erq.data(), err.data(), ereq.data(), erer.data(), kBlack, 20));
+        mg_gainR->Add(MakeStyledGraph(nr_exp, erg.data(), err.data(), ereg.data(), erer.data(), kBlack, 20));
+        mg_hvR->Add(MakeStyledGraph(nr_exp, erhv.data(), err.data(), erehv.data(), erer.data(), kBlack, 20));
+      }
       leg->AddEntry(g_QS_exp, "Experimental data - APV", "lp");
       q_exp = q_exp_apv; s_exp = s_exp_apv; e_exp = e_exp_apv; r_exp = r_exp_apv;
     }
@@ -332,15 +447,26 @@ void HVscan(TString mode = "APV",
       TGraphErrors* g_QS_exp = MakeStyledGraph(kSizeTIGER, q_exp_tiger, s_exp_tiger, eq_tiger, es_tiger, kBlack, 20);
       mg_QS->Add(g_QS_exp);
       mg_QE->Add(MakeStyledGraph(kSizeTIGER, q_exp_tiger, e_exp_tiger, eq_tiger, ee_tiger, kBlack, 20));
-      mg_QR->Add(MakeStyledGraph(kSizeTIGER, q_exp_tiger, r_exp_tiger, eq_tiger, er_tiger, kBlack, 20));
       mg_gainQ->Add(MakeStyledGraph(kSizeTIGER, g_exp_tiger, q_exp_tiger, eg_tiger, eq_tiger, kBlack, 20));
       mg_gainS->Add(MakeStyledGraph(kSizeTIGER, g_exp_tiger, s_exp_tiger, eg_tiger, es_tiger, kBlack, 20));
       mg_gainE->Add(MakeStyledGraph(kSizeTIGER, g_exp_tiger, e_exp_tiger, eg_tiger, ee_tiger, kBlack, 20));
-      mg_gainR->Add(MakeStyledGraph(kSizeTIGER, g_exp_tiger, r_exp_tiger, eg_tiger, er_tiger, kBlack, 20));
       mg_hvQ->Add(MakeStyledGraph(kSizeTIGER, hv_exp_tiger, q_exp_tiger, ehv_exp_tiger, eq_tiger, kBlack, 20));
       mg_hvS->Add(MakeStyledGraph(kSizeTIGER, hv_exp_tiger, s_exp_tiger, ehv_exp_tiger, es_tiger, kBlack, 20));
       mg_hvE->Add(MakeStyledGraph(kSizeTIGER, hv_exp_tiger, e_exp_tiger, ehv_exp_tiger, ee_tiger, kBlack, 20));
-      mg_hvR->Add(MakeStyledGraph(kSizeTIGER, hv_exp_tiger, r_exp_tiger, ehv_exp_tiger, er_tiger, kBlack, 20));
+      vector<double> erq, ereq, erg, ereg, erhv, erehv, err, erer;
+      for (int i = 0; i < kSizeTIGER; i++) {
+        if (hv_exp_tiger[i] < min_hv_res) continue;
+        erq.push_back(q_exp_tiger[i]); ereq.push_back(eq_tiger[i]);
+        erg.push_back(g_exp_tiger[i]); ereg.push_back(eg_tiger[i]);
+        erhv.push_back(hv_exp_tiger[i]); erehv.push_back(ehv_exp_tiger[i]);
+        err.push_back(r_exp_tiger[i]); erer.push_back(er_tiger[i]);
+      }
+      if (!err.empty()) {
+        int nr_exp = static_cast<int>(err.size());
+        mg_QR->Add(MakeStyledGraph(nr_exp, erq.data(), err.data(), ereq.data(), erer.data(), kBlack, 20));
+        mg_gainR->Add(MakeStyledGraph(nr_exp, erg.data(), err.data(), ereg.data(), erer.data(), kBlack, 20));
+        mg_hvR->Add(MakeStyledGraph(nr_exp, erhv.data(), err.data(), erehv.data(), erer.data(), kBlack, 20));
+      }
       leg->AddEntry(g_QS_exp, "Experimental data - TIGER", "lp");
       q_exp = q_exp_tiger; s_exp = s_exp_tiger; e_exp = e_exp_tiger; r_exp = r_exp_tiger;
     }
@@ -362,6 +488,7 @@ void HVscan(TString mode = "APV",
   const int markers[] = {20, 21, 22, 23, 24, 25};
   const int n_pal = sizeof(palette) / sizeof(palette[0]);
 
+  double t0_max = 0.0;
   for (size_t i = 0; i < scan_specs.size(); ++i) {
     vector<string> parts = SplitStr(scan_specs[i], ':');
     if (parts.empty()) continue;
@@ -371,8 +498,12 @@ void HVscan(TString mode = "APV",
     int color = (parts.size() >= 3) ? stoi(parts[2]) : palette[i % n_pal];
     int mstyle = markers[i % n_pal];
     Add_scan_runs(runs, g_ref, hv_ref, q_exp, s_exp, e_exp, r_exp,
-                  n_ref, n_evt_err, color, mstyle, label, data_dir);
+                  n_ref, n_evt_err, color, mstyle, label, data_dir, t0_max, min_hv_res, use_res_rms);
   }
+
+  const bool has_t0 = (mg_QT->GetListOfGraphs() != nullptr && mg_QT->GetListOfGraphs()->GetSize() > 0);
+  const double t0_ymax = max(20.0, ceil(t0_max * 1.30 / 5.0) * 5.0);
+  TString t0_title = Form("HV scan SIM (%s) - Time Resolution", mode.Data());
 
   TString out_pdf = tag.IsNull()
       ? Form("%s/HVscan_%s.pdf", out_dir.Data(), mode.Data())
@@ -383,17 +514,28 @@ void HVscan(TString mode = "APV",
   c1->SetGridx();
   c1->SetGridy();
 
-  DrawPage(c1, mg_QS,    plot_title, "Charge [fC]", "Cluster Size",             0,   200, 0,   8,   out_pdf + "(", true);
-  DrawPage(c1, mg_QE,    plot_title, "Charge [fC]", "Efficiency",               0,   200, 0,   1.2, out_pdf,       false);
-  DrawPage(c1, mg_QR,    plot_title, "Charge [fC]", "Spatial resolution [um]",  0,   200, 0,   400, out_pdf,       false);
-  DrawPage(c1, mg_gainQ, plot_title, "Gain",        "Charge [fC]",              0, 16000, 0,   200, out_pdf,       true);
-  DrawPage(c1, mg_gainS, plot_title, "Gain",        "Cluster Size",             0, 16000, 0,   8,   out_pdf,       true);
-  DrawPage(c1, mg_gainE, plot_title, "Gain",        "Efficiency",               0, 16000, 0,   1.2, out_pdf,       false);
-  DrawPage(c1, mg_gainR, plot_title, "Gain",        "Spatial resolution [um]",  0, 16000, 0,   400, out_pdf,       false);
-  DrawPage(c1, mg_hvQ,   plot_title, "HV [V]",      "Charge [fC]",            380,   700, 0,   200, out_pdf,       true);
-  DrawPage(c1, mg_hvS,   plot_title, "HV [V]",      "Cluster Size",           380,   700, 0,   8,   out_pdf,       true);
-  DrawPage(c1, mg_hvE,   plot_title, "HV [V]",      "Efficiency",             380,   700, 0,   1.2, out_pdf,       true);
-  DrawPage(c1, mg_hvR,   plot_title, "HV [V]",      "Spatial resolution [um]",380,   700, 0,   400, out_pdf + ")", false);
+  const char* res_ytitle = use_res_rms ? "Spatial resolution (RMS) [um]" : "Spatial resolution [um]";
+
+  DrawPage(c1, mg_QS,    plot_title, "Charge [fC]", "Cluster Size",                       0,   200, 0,   8,       out_pdf + "(", true);
+  DrawPage(c1, mg_QE,    plot_title, "Charge [fC]", "Efficiency",                         0,   200, 0,   1.2,     out_pdf,       false);
+  DrawPage(c1, mg_QR,    plot_title, "Charge [fC]", res_ytitle,                           0,   200, 0,   res_ymax, out_pdf,       false);
+  if (has_t0) {
+    DrawPage(c1, mg_QT,  t0_title,   "Charge [fC]", "Time resolution (Fastest Hit #sigma_{t0}) [ns]", 0, 200, 0, t0_ymax, out_pdf, false, leg_sim);
+  }
+  DrawPage(c1, mg_gainQ, plot_title, "Gain",        "Charge [fC]",                        0, 16000, 0,   200,     out_pdf,       true);
+  DrawPage(c1, mg_gainS, plot_title, "Gain",        "Cluster Size",                       0, 16000, 0,   8,       out_pdf,       true);
+  DrawPage(c1, mg_gainE, plot_title, "Gain",        "Efficiency",                         0, 16000, 0,   1.2,     out_pdf,       false);
+  DrawPage(c1, mg_gainR, plot_title, "Gain",        res_ytitle,                           0, 16000, 0,   res_ymax, out_pdf,       false);
+  if (has_t0) {
+    DrawPage(c1, mg_gainT, t0_title, "Gain",        "Time resolution (Fastest Hit #sigma_{t0}) [ns]", 0, 16000, 0, t0_ymax, out_pdf, false, leg_sim);
+  }
+  DrawPage(c1, mg_hvQ,   plot_title, "HV [V]",      "Charge [fC]",                   hv_xmin,   700, 0,   200,     out_pdf,       true);
+  DrawPage(c1, mg_hvS,   plot_title, "HV [V]",      "Cluster Size",                  hv_xmin,   700, 0,   8,       out_pdf,       true);
+  DrawPage(c1, mg_hvE,   plot_title, "HV [V]",      "Efficiency",                    hv_xmin,   700, 0,   1.2,     out_pdf,       true);
+  DrawPage(c1, mg_hvR,   plot_title, "HV [V]",      res_ytitle,                      hv_xmin,   700, 0,   res_ymax, has_t0 ? out_pdf : (out_pdf + ")"), false);
+  if (has_t0) {
+    DrawPage(c1, mg_hvT, t0_title,   "HV [V]",      "Time resolution (Fastest Hit #sigma_{t0}) [ns]", hv_xmin, 700, 0, t0_ymax, out_pdf + ")", false, leg_sim);
+  }
 
   cout << "Saved multi-page PDF: " << out_pdf << endl;
   delete c1;
