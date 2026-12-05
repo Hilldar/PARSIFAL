@@ -40,25 +40,46 @@ static vector<string> SplitStr(const string& s, char delim) {
   return out;
 }
 
-// Auto-detect number of simulated events from info_sim_angle0.txt if available
-static int DetectEventCount(const TString& data_dir, int run_id, int fallback_nevt) {
-  TString info_path = Form("%s/%d/info_sim_angle0.txt", data_dir.Data(), run_id);
-  ifstream f(info_path.Data());
-  if (!f.good()) return fallback_nevt;
-  string line;
-  while (getline(f, line)) {
-    if (line.find("Number of Events") != string::npos) {
-      size_t col = line.find(':');
-      if (col != string::npos) {
-        try {
-          int n = stoi(TrimStr(line.substr(col + 1)));
-          if (n > 0) return n;
-        } catch (...) {
+// Auto-detect number of simulated events from info_sim_angle<deg>.txt (falling back to angle0)
+static int DetectEventCount(const TString& data_dir, int run_id, int angle_deg, int fallback_nevt) {
+  auto read_nevt = [](const TString& info_path) -> int {
+    ifstream f(info_path.Data());
+    if (!f.good()) return -1;
+    string line;
+    while (getline(f, line)) {
+      if (line.find("Number of Events") != string::npos) {
+        size_t col = line.find(':');
+        if (col != string::npos) {
+          try {
+            int n = stoi(TrimStr(line.substr(col + 1)));
+            if (n > 0) return n;
+          } catch (...) {
+          }
         }
       }
     }
+    return -1;
+  };
+  int n = read_nevt(Form("%s/%d/info_sim_angle%d.txt", data_dir.Data(), run_id, angle_deg));
+  if (n > 0) return n;
+  if (angle_deg != 0) {
+    n = read_nevt(Form("%s/%d/info_sim_angle0.txt", data_dir.Data(), run_id));
+    if (n > 0) return n;
   }
   return fallback_nevt;
+}
+
+static bool TryParseInt(const string& s, int& out) {
+  try {
+    size_t pos = 0;
+    int val = stoi(s, &pos);
+    if (pos == s.size()) {
+      out = val;
+      return true;
+    }
+  } catch (...) {
+  }
+  return false;
 }
 
 static TGraphErrors* MakeStyledGraph(int n, const double* x, const double* y,
@@ -91,9 +112,9 @@ static bool Add_angle_scan(int run_id, int n_evt_override,
     return false;
   }
 
-  int n_evt = (n_evt_override > 0) ? n_evt_override : DetectEventCount(data_dir, run_id, 1000);
+  int n_evt_default = (n_evt_override > 0) ? n_evt_override : DetectEventCount(data_dir, run_id, 0, 1000);
   cout << "---------------------" << endl;
-  cout << label << " (run " << run_id << ", nEvt=" << n_evt << ")" << endl;
+  cout << label << " (run " << run_id << ", nEvt=" << n_evt_default << ")" << endl;
 
   vector<double> v_ang, v_eang;
   vector<double> v_ang_tpc, v_eang_tpc;
@@ -111,6 +132,8 @@ static bool Add_angle_scan(int run_id, int n_evt_override,
     if (!(iss >> Angle >> Qind_MPV >> Qread >> RatioQ >> Size >> CCres >> TPCres >> T0res >> Eff)) {
       continue;
     }
+    int n_evt = (n_evt_override > 0) ? n_evt_override
+                                     : DetectEventCount(data_dir, run_id, static_cast<int>(round(Angle)), n_evt_default);
     float Eff_TPC = -1.0f;
     if (iss >> Eff_TPC) {
       run_has_eff_tpc = true;
@@ -139,10 +162,10 @@ static bool Add_angle_scan(int run_id, int n_evt_override,
     v_s.push_back(Size);
     v_es.push_back(Size * 0.05);
     v_e.push_back(Eff);
-    v_ee.push_back(sqrt(max(Eff * (1.0f - Eff), 0.0f) / n_evt));
+    v_ee.push_back(sqrt(max(Eff * (1.0f - Eff), 0.0f) / max(n_evt, 1)));
     if (Eff_TPC >= 0.0f) {
       v_etpc_eff.push_back(Eff_TPC);
-      v_eetpc_eff.push_back(sqrt(max(Eff_TPC * (1.0f - Eff_TPC), 0.0f) / n_evt));
+      v_eetpc_eff.push_back(sqrt(max(Eff_TPC * (1.0f - Eff_TPC), 0.0f) / max(n_evt, 1)));
     }
     v_cc.push_back(CCres);
     v_ecc.push_back(CCres * 0.05);
@@ -154,7 +177,8 @@ static bool Add_angle_scan(int run_id, int n_evt_override,
       bounds.tpc_max = max(bounds.tpc_max, static_cast<double>(TPCres));
     }
     v_t0.push_back(T0res);
-    v_et0.push_back(T0res / sqrt(2.0 * max(n_evt, 1)));
+    const double n_eff = max(static_cast<double>(Eff) * max(n_evt, 1), 1.0);
+    v_et0.push_back(T0res / sqrt(2.0 * n_eff));
     v_rat.push_back(RatioQ);
     v_erat.push_back(RatioQ * 0.05);
 
@@ -188,7 +212,8 @@ static bool Add_angle_scan(int run_id, int n_evt_override,
 
   TGraphErrors* g_cc = MakeStyledGraph(n, v_ang.data(), v_cc.data(), v_eang.data(), v_ecc.data(), color, marker_style, 1);
   mg_angCC->Add(g_cc);
-  mg_angResCmp->Add(g_cc);
+  // Create a distinct TGraphErrors for mg_angResCmp so both TMultiGraphs have independent ownership
+  mg_angResCmp->Add(MakeStyledGraph(n, v_ang.data(), v_cc.data(), v_eang.data(), v_ecc.data(), color, marker_style, 1));
 
   mg_angT0->Add(MakeStyledGraph(n, v_ang.data(), v_t0.data(), v_eang.data(), v_et0.data(), color, marker_style));
   mg_angRatio->Add(MakeStyledGraph(n, v_ang.data(), v_rat.data(), v_eang.data(), v_erat.data(), color, marker_style));
@@ -292,10 +317,25 @@ void AngleScan(TString scans = "36:Run 36 (APV G=5000)",
   for (size_t i = 0; i < entries.size(); ++i) {
     vector<string> parts = SplitStr(entries[i], ':');
     if (parts.empty()) continue;
-    int run_id = stoi(parts[0]);
+    int run_id = -1;
+    if (!TryParseInt(parts[0], run_id)) {
+      cerr << "WARNING: invalid run ID '" << parts[0] << "', skipping entry." << endl;
+      continue;
+    }
     if (first_run < 0) first_run = run_id;
-    string label = (parts.size() >= 2 && !parts[1].empty()) ? parts[1] : Form("Run %d", run_id);
-    int color = (parts.size() >= 3 && !parts[2].empty()) ? stoi(parts[2]) : palette[i % 6];
+    int color = palette[i % 6];
+    size_t label_end = parts.size();
+    if (parts.size() >= 3 && TryParseInt(parts.back(), color)) {
+      label_end = parts.size() - 1;
+    }
+    string label;
+    if (label_end >= 2) {
+      for (size_t p = 1; p < label_end; ++p) {
+        if (p > 1) label += ":";
+        label += parts[p];
+      }
+    }
+    if (label.empty()) label = Form("Run %d", run_id);
     int marker = markers[i % 6];
     int open_m = open_markers[i % 6];
     if (Add_angle_scan(run_id, n_evt_err, color, marker, open_m, label, data_dir, bounds)) {
@@ -303,8 +343,24 @@ void AngleScan(TString scans = "36:Run 36 (APV G=5000)",
     }
   }
 
+  auto cleanup_globals = []() {
+    delete mg_angQ;      mg_angQ = nullptr;
+    delete mg_angS;      mg_angS = nullptr;
+    delete mg_angE;      mg_angE = nullptr;
+    delete mg_angE_tpc;  mg_angE_tpc = nullptr;
+    delete mg_angCC;     mg_angCC = nullptr;
+    delete mg_angTPC;    mg_angTPC = nullptr;
+    delete mg_angResCmp; mg_angResCmp = nullptr;
+    delete mg_angT0;     mg_angT0 = nullptr;
+    delete mg_angRatio;  mg_angRatio = nullptr;
+    delete leg_ang;      leg_ang = nullptr;
+    delete leg_res;      leg_res = nullptr;
+    delete leg_eff;      leg_eff = nullptr;
+  };
+
   if (added == 0) {
     cerr << "ERROR: no valid angle scan data loaded." << endl;
+    cleanup_globals();
     return;
   }
 
@@ -318,7 +374,7 @@ void AngleScan(TString scans = "36:Run 36 (APV G=5000)",
     leg_eff->SetNColumns(2);
   }
 
-  double xmin = max(-2.0, bounds.ang_min - 2.0);
+  double xmin = bounds.ang_min - 2.0;
   double xmax = bounds.ang_max + 2.0;
   double q_ymax   = max(100.0, ceil(bounds.q_max * 1.25 / 10.0) * 10.0);
   double s_ymax   = max(6.0, ceil(bounds.s_max * 1.25));
@@ -414,4 +470,7 @@ void AngleScan(TString scans = "36:Run 36 (APV G=5000)",
            0.52, 0.14, 0.88, 0.32);
 
   cout << "Saved: " << out_pdf << endl;
+  delete c_sum;
+  delete c1;
+  cleanup_globals();
 }

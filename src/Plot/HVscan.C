@@ -55,6 +55,19 @@ static string TrimStr(const string& s) {
   return s.substr(a, b - a + 1);
 }
 
+static bool TryParseInt(const string& s, int& out) {
+  try {
+    size_t pos = 0;
+    int val = stoi(s, &pos);
+    if (pos == s.size()) {
+      out = val;
+      return true;
+    }
+  } catch (...) {
+  }
+  return false;
+}
+
 static vector<string> SplitStr(const string& s, char delim) {
   vector<string> out;
   stringstream ss(s);
@@ -175,7 +188,7 @@ static void Add_scan_runs(const vector<int>& runs,
   vector<double> v_tq, v_teq, v_tg, v_teg, v_thv, v_tehv, v_t0, v_et0;
 
   double sum_q_rel2 = 0.0, sum_s2 = 0.0, sum_e2 = 0.0, sum_r2 = 0.0;
-  int n_q_rel = 0, n_pts = 0;
+  int n_q_rel = 0, n_pts = 0, n_r = 0;
 
   int limit = min(static_cast<int>(runs.size()), n_ref);
   for (int idx = 0; idx < limit; ++idx) {
@@ -192,10 +205,19 @@ static void Add_scan_runs(const vector<int>& runs,
       continue;
     }
     int n_evt = (n_evt_override > 0) ? n_evt_override : DetectEventCount(data_dir, i_run, 1000);
+
+    // Compute active resolution metric (Gaussian core or RMS) before printing & RMSE accumulation
+    double res_val = CCres;
+    double res_err = 0.05 * CCres;
+    bool res_ok = (Eff > 0.0f && CCres > 0.0f && CCres < 1999.0f);
+    if (use_res_rms && Eff > 0.0f) {
+      res_ok = ComputeCCResidualRMS(data_dir, i_run, res_val, res_err);
+    }
+
     cout << i_run << " (HV=" << fixed << setprecision(0) << hv_ref[idx] << " V)"
          << "  Q=" << setprecision(2) << Qread
          << "  S=" << setprecision(3) << Size
-         << "  R=" << setprecision(1) << CCres
+         << (use_res_rms ? "  R_rms=" : "  R=") << setprecision(1) << (res_ok ? res_val : CCres)
          << "  T0=" << setprecision(1) << T0res << " ns"
          << "  E=" << setprecision(3) << Eff << endl;
 
@@ -208,24 +230,16 @@ static void Add_scan_runs(const vector<int>& runs,
     v_s.push_back(Size);
     v_es.push_back(Size * 0.05);
     v_e.push_back(Eff);
-    v_ee.push_back(sqrt(max(Eff * (1.0f - Eff), 0.0f) / n_evt));
-    if (hv_ref[idx] >= min_hv_res) {
-      double res_val = CCres;
-      double res_err = 0.05 * CCres;
-      bool res_ok = true;
-      if (use_res_rms) {
-        res_ok = ComputeCCResidualRMS(data_dir, i_run, res_val, res_err);
-      }
-      if (res_ok) {
-        v_rq.push_back(Qread);
-        v_req.push_back(Qread * 0.05);
-        v_rg.push_back(g_ref[idx]);
-        v_reg.push_back(0.0);
-        v_rhv.push_back(hv_ref[idx]);
-        v_rehv.push_back(0.0);
-        v_r.push_back(res_val);
-        v_er.push_back(res_err);
-      }
+    v_ee.push_back(sqrt(max(Eff * (1.0f - Eff), 0.0f) / max(n_evt, 1)));
+    if (hv_ref[idx] >= min_hv_res && res_ok) {
+      v_rq.push_back(Qread);
+      v_req.push_back(Qread * 0.05);
+      v_rg.push_back(g_ref[idx]);
+      v_reg.push_back(0.0);
+      v_rhv.push_back(hv_ref[idx]);
+      v_rehv.push_back(0.0);
+      v_r.push_back(res_val);
+      v_er.push_back(res_err);
     }
 
     if (Eff > 0.0f && T0res > 0.0f) {
@@ -236,19 +250,23 @@ static void Add_scan_runs(const vector<int>& runs,
       v_thv.push_back(hv_ref[idx]);
       v_tehv.push_back(0.0);
       v_t0.push_back(T0res);
-      v_et0.push_back(T0res / sqrt(2.0 * max(n_evt, 1)));
+      const double n_eff = max(static_cast<double>(Eff) * max(n_evt, 1), 1.0);
+      v_et0.push_back(T0res / sqrt(2.0 * n_eff));
       t0_max = max(t0_max, static_cast<double>(T0res));
     }
 
     if (q_exp && s_exp && e_exp && r_exp) {
-      if (q_exp[idx] > 0) {
+      if (q_exp[idx] > 0 && Eff > 0.0f) {
         double dq = (Qread - q_exp[idx]) / q_exp[idx];
         sum_q_rel2 += dq * dq;
         n_q_rel++;
       }
       sum_s2 += (Size - s_exp[idx]) * (Size - s_exp[idx]);
       sum_e2 += (Eff - e_exp[idx]) * (Eff - e_exp[idx]);
-      sum_r2 += (CCres - r_exp[idx]) * (CCres - r_exp[idx]);
+      if (hv_ref[idx] >= min_hv_res && res_ok) {
+        sum_r2 += (res_val - r_exp[idx]) * (res_val - r_exp[idx]);
+        n_r++;
+      }
       n_pts++;
     }
   }
@@ -260,10 +278,10 @@ static void Add_scan_runs(const vector<int>& runs,
   }
 
   if (q_exp && n_pts > 0) {
-    cout << "  -> RMSE vs Exp (" << n_pts << " pts): "
+    cout << "  -> RMSE vs Exp (" << n_pts << " pts" << (n_r != n_pts ? Form(", %d R-pts", n_r) : "") << "): "
          << "Q_rel=" << fixed << setprecision(2) << (n_q_rel ? 100.0 * sqrt(sum_q_rel2 / n_q_rel) : 0.0) << "%  "
          << "S_RMSE=" << setprecision(3) << sqrt(sum_s2 / n_pts) << "  "
-         << "R_RMSE=" << setprecision(1) << sqrt(sum_r2 / n_pts) << " um  "
+         << "R_RMSE=" << setprecision(1) << (n_r > 0 ? sqrt(sum_r2 / n_r) : 0.0) << " um  "
          << "E_RMSE=" << setprecision(3) << sqrt(sum_e2 / n_pts) << endl;
   }
 
@@ -493,9 +511,19 @@ void HVscan(TString mode = "APV",
     vector<string> parts = SplitStr(scan_specs[i], ':');
     if (parts.empty()) continue;
     vector<int> runs = ParseRunList(parts[0]);
-    string label = (parts.size() >= 2) ? parts[1]
-                                       : Form("Simulated %s (%s)", mode.Data(), parts[0].c_str());
-    int color = (parts.size() >= 3) ? stoi(parts[2]) : palette[i % n_pal];
+    int color = palette[i % n_pal];
+    size_t label_end = parts.size();
+    if (parts.size() >= 3 && TryParseInt(parts.back(), color)) {
+      label_end = parts.size() - 1;
+    }
+    string label;
+    if (label_end >= 2) {
+      for (size_t p = 1; p < label_end; ++p) {
+        if (p > 1) label += ":";
+        label += parts[p];
+      }
+    }
+    if (label.empty()) label = Form("Simulated %s (%s)", mode.Data(), parts[0].c_str());
     int mstyle = markers[i % n_pal];
     Add_scan_runs(runs, g_ref, hv_ref, q_exp, s_exp, e_exp, r_exp,
                   n_ref, n_evt_err, color, mstyle, label, data_dir, t0_max, min_hv_res, use_res_rms);
@@ -539,4 +567,20 @@ void HVscan(TString mode = "APV",
 
   cout << "Saved multi-page PDF: " << out_pdf << endl;
   delete c1;
+  delete mg_QS;    mg_QS = nullptr;
+  delete mg_QE;    mg_QE = nullptr;
+  delete mg_QR;    mg_QR = nullptr;
+  delete mg_QT;    mg_QT = nullptr;
+  delete mg_gainQ; mg_gainQ = nullptr;
+  delete mg_gainS; mg_gainS = nullptr;
+  delete mg_gainE; mg_gainE = nullptr;
+  delete mg_gainR; mg_gainR = nullptr;
+  delete mg_gainT; mg_gainT = nullptr;
+  delete mg_hvQ;   mg_hvQ = nullptr;
+  delete mg_hvS;   mg_hvS = nullptr;
+  delete mg_hvE;   mg_hvE = nullptr;
+  delete mg_hvR;   mg_hvR = nullptr;
+  delete mg_hvT;   mg_hvT = nullptr;
+  delete leg;      leg = nullptr;
+  delete leg_sim;  leg_sim = nullptr;
 }
