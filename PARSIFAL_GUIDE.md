@@ -32,7 +32,7 @@ This document is structured to serve both:
 
 ```text
 Parsifal/
-├── Makefile                 # Builds bin/Simulate and bin/Analysis (-O2 -Wall -fopenmp -MMD -MP)
+├── Makefile                 # Builds bin/Simulate and bin/Analysis (-O3 -Wall -fopenmp -MMD -MP; optional NATIVE=1)
 ├── bash_PARSIFAL            # Sets PARSIFAL / PARSIFAL_home / PARSIFAL_data environment variables
 ├── init_PARSIFAL.sh         # Interactive setup helper for environment paths
 ├── PARSIFAL.sh              # Convenience wrapper to launch Simulate + Analysis + cleanup
@@ -163,7 +163,7 @@ If `angle_deg` is omitted, `Simulate` launches 7 angles (`0, 5, 7, 10, 15, 20, 3
 |---|---|---|
 | `--seed <U>` | `0` (random) | Master RNG seed (`> 0` gives bit-for-bit reproducible runs across OpenMP thread counts) |
 | `--nevents <N>` | `run_list.txt` | Override event count `nEvt` |
-| `--bfield <0\|1>` | `0` | Disable/enable magnetic field (Lorentz drift angle) |
+| `--bfield <0\|1>` | `0` | Disable/enable magnetic field (triple-GEM only; exits cleanly with error on $\mu$-RWELL until B-field tables are added) |
 | `--no-noise <0\|1>` | `0` | Disable (`1`) or enable (`0`) electronics noise |
 | `--no-sat <0\|1>` | `0` | Disable (`1`) or enable (`0`) ASIC saturation |
 | `--no-fft <0\|1>` | `0` | Disable (`1`) or enable (`0`) FFT frequency filter |
@@ -192,13 +192,14 @@ If `angle_deg` is omitted, `Simulate` launches 7 angles (`0, 5, 7, 10, 15, 20, 3
 Reads `data/<runID>/run_angle<deg>.root` (or `$PARSIFAL_data/<runID>/...`), fits charge, residual, and fastest-hit `cluster1d_time0` distributions (plus a diagnostic double Fermi-Dirac boxcar fit to `hit_time` printed to stdout), and writes summary metrics to `data/<runID>/summary.txt` (creating/overwriting the file when called on a single angle, or aggregating all 7 default angles when `angle_deg` is omitted).
 
 ### `./PARSIFAL.sh <flag> [runID] [angle]`
-Convenience shell wrapper (`getopts "MmehSAO"`):
+Convenience shell wrapper (`getopts "MmethSAO"`):
 - `-m` — incremental build (`make`)
 - `-M` — full clean rebuild (`make clean all`)
+- `-t` — run deterministic 3-ASIC regression test (`bash tests/regression_test.sh`)
 - `-h` — print wrapper usage help
 - `-e` — print sanity message (`"Hello world"`)
-- `-S <runID> [angle]` — run `Simulate` (plus `Analysis`) for `<runID>` at `[angle]` (or full angular scan if omitted)
-- `-A <runID>` — run `Analysis` on `<runID>` and print `summary.txt`
+- `-S <runID> [angle]` — archive any old `pdf/Event_*_Channel_*.{pdf,png}` debug plots and run `Simulate` + `Analysis` for `<runID>` at `[angle]`
+- `-A <runID>` — run `Analysis` on `<runID>` and print `summary.txt` (10 columns including `Eff_TPC`)
 - `-O <runID> <angle>` — open `data/<runID>/run_angle<angle>.root` in ROOT
 
 ## 6. Outputs, ROOT NTuple Structure & Official Plotting

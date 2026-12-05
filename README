@@ -22,7 +22,7 @@ Gaseous Detectors (MPGDs), supporting:
                 (M = 8 sub-strip kernel) -> white noise with pre-t0 buffer ->
                 optional FFT bandpass filter -> shaper convolution ->
                 saturation & digitization -> hit/cluster CC & uTPC reconstruction
-  - Parallelism: OpenMP multi-threading (compiled with -O2 -fopenmp)
+  - Parallelism: OpenMP multi-threading (compiled with -O3 -fopenmp, optional NATIVE=1)
   - Full Guide : See PARSIFAL_GUIDE.md for the complete user & developer guide
 
 BRANCHES
@@ -71,7 +71,7 @@ HOWTO (BUILD & RUN)
        parsifal -A <runID> [angle]
        parsifal -O <runID> <angle>
   10) Run deterministic 3-ASIC regression test suite (APV, TIGER, TORA):
-       bash tests/regression_test.sh
+       make test   (or: bash tests/regression_test.sh)
   11) Produce HV scan comparison plots (11/14 pages) against experimental data:
        root -l -b -q 'src/Plot/HVscan.C("APV", "30-39:Riegler Standard", "APV_std")'
        root -l -b -q 'src/Plot/HVscan.C("TIGER", "10-24:Riegler Standard", "TIGER_std")'

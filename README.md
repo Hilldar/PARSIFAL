@@ -28,7 +28,7 @@ For the licensing terms see `$PARSIFAL/LICENSE` (GNU GPLv3).
   4. Fast (electron) + slow exponential ion-tail signal induction and exact multilayer resistive charge dispersion (`Resistive`: **W. Riegler, JINST 11 (2016) P11002** with bitmask-gated `M = 8` sub-strip integration).
   5. White noise with pre-$t_0$ buffer, optional FFT bandpass filtering, shaper convolution, saturation, and digitization (`Readout`).
   6. Hit finding and 1D clustering with Charge Centroid (CC) and µTPC reconstruction (`Reconstruction`).
-- **Parallelism:** OpenMP multi-threading (`-O2 -fopenmp`).
+- **Parallelism:** OpenMP multi-threading (`-O3 -fopenmp`, optional `NATIVE=1` for `-march=native`).
 
 ## Branches
 
@@ -145,6 +145,12 @@ Each numeric row in `run_list.txt` specifies a **27-column** run configuration:
 ## ChangeLog
 
 ### 2026-12-05
+- **Audit Phase P0 (Makefile hardening & critical physics/readout/plot bugfixes):**
+  - Hardened `Makefile` (`PARSIFAL ?= $(CURDIR)`, order-only dirs for `make -j`, `:=` on `root-config`, `LDLIBS` link order, `-O3` + optional `NATIVE=1`, `make test` wired to `tests/regression_test.sh`).
+  - Replaced diverging `Setup == 1` cubic diffusion polynomials in `ElectronDrift` with physical Fick's law $\sigma(z)=\sqrt{\sigma_0^2+D^2 z}$, aligned `Setup == 0` `z`-inversion in `Get_X`/`Get_Y`, and added a clean error guard for `--bfield 1` on `Setup == 1`.
+  - Fixed TIGER `T_fine` unit bug (`50 ps` fine TDC interpolation, eliminating the `±3.1 ns` sawtooth), APV25 timing (event-common `Uniform(0, 25 ns)` clock phase in `Integration()`, bin-centered Fermi-Dirac fit stopping at the peak, removing per-strip `7.12 ns` jitter), fixed per-channel saturation across APV/TIGER/TORA (non-zero deterministic seed for `ich == 0`, TIGER `> q_peak`, TORA slow-tail clamping at `maxbin`, `max(thrRise, thrTrail)` in-situ noise threshold, complete `ElectronicChannel::Reset()`).
+  - Fixed `AngleScan.C` (`g_cc` double-free, negative angles, per-angle `DetectEventCount`, `T0res` errors), `HVscan.C` (`T0res` errors with `Eff * n_evt`, `use_res_rms`/`min_hv_res` coherence, `Eff > 0` guards, safe `:` label parsing, memory cleanup), and `PARSIFAL.sh` (non-destructive `-S`, `Eff_TPC` header in `-A`, `-t` flag).
+  - Refreshed `tests/baseline.json` and verified 0 `-Wall` warnings and bit-for-bit OpenMP determinism (`--threads 1`, `--threads 2`, `make test`).
 - Updated `.gitignore` (`src/Plot/*` with explicit exceptions) to track all official plotting macros/scripts (`AngleScan.C`, `compare_APV_reference.py`, `compare_TIGER_reference.py`, `plot_APV_Qt.py`, `plot_APV_dists.py`, `plot_TIGER_dists.py`) and experimental reference PDFs in git while keeping `src/Plot/__pycache__/` ignored.
 - Synchronized `README.md`, `README`, `PARSIFAL_GUIDE.md`, and `ChangeLog` with the current codebase, `run_list.txt` (`282` runs), CLI flags, `TTree` branches, and plotting tool signatures.
 
