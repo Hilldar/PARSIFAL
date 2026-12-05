@@ -15,8 +15,8 @@ using namespace std;
 namespace PARSIFAL2{
   class Reconstruction{
   public:
-    //Constructur
-    Reconstruction(int setup,Geometry *geometry);
+    // Constructor
+    Reconstruction(int setup, Geometry *geometry, int electronics = 0);
     //Destructor
     ~Reconstruction() {};
     //Function
@@ -35,6 +35,7 @@ namespace PARSIFAL2{
     bool      PrintNTuple;
     Geometry *geometry;
     int       Setup;
+    int       Electronics;
     vector<Hit*> hit_collection;
     double    drift_velocity, T0_TPC;
     

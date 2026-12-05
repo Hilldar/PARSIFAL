@@ -11,8 +11,8 @@
       "RatioQ": 0.7023,
       "Size": 3.8,
       "CCres": 123.0,
-      "TPCres": 417.0,
-      "T0res": 0.2,
+      "TPCres": 997.0,
+      "T0res": 28.6,
       "Eff": 1.0
     }
   },
@@ -28,8 +28,8 @@
       "RatioQ": 0.7077,
       "Size": 2.5,
       "CCres": 47.0,
-      "TPCres": 887.0,
-      "T0res": 0.0,
+      "TPCres": 247.0,
+      "T0res": 16.9,
       "Eff": 1.0
     }
   },
@@ -45,8 +45,8 @@
       "RatioQ": 0.6738,
       "Size": 3.0,
       "CCres": 56.0,
-      "TPCres": 791.0,
-      "T0res": 0.0,
+      "TPCres": 100.0,
+      "T0res": 12.4,
       "Eff": 1.0
     }
   }

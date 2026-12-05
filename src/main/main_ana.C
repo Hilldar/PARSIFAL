@@ -66,6 +66,49 @@ static void FitBoundedGaussian(TH1* h, TF1* f, double min_sigma, double max_sigm
   }
 }
 
+// Measure uTPC T0 (rising edge) and Tmax (falling edge) directly from the hit_time
+// distribution via a double Fermi-Dirac (boxcar) fit, mirroring experimental calibration.
+static void MeasureHitTimeT0(TTree* intree){
+  if(!intree || intree->GetEntries() <= 0) return;
+  TH1D h_ht("h_hit_time_t0", "h_hit_time_t0", 250, 0.0, 500.0);
+  intree->Draw("hit_time>>h_hit_time_t0", "hit_type==1 && hit_time>0 && hit_time<500", "goff");
+  // Detach stack histogram from gDirectory after Draw so TFile::Close never deletes it
+  h_ht.SetDirectory(nullptr);
+  if(h_ht.GetEntries() < 50) return;
+
+  double probs[3] = {0.10, 0.50, 0.90};
+  double q[3] = {0.0, 0.0, 0.0};
+  h_ht.GetQuantiles(3, q, probs);
+  const double span = std::max(20.0, q[2] - q[0]);
+  const double lo = std::max(0.0, q[0] - span);
+  const double hi = std::min(500.0, q[2] + span);
+  const double hmax = h_ht.GetMaximum();
+
+  TF1 fbox("f_hit_time_box", "[0]/((1+exp(-(x-[1])/[2]))*(1+exp((x-[3])/[4])))+[5]", lo, hi);
+  fbox.SetParameters(hmax, q[0], 5.0, q[2], 5.0, 0.5);
+  fbox.SetParLimits(0, 0.1 * hmax, 3.0 * hmax + 1.0);
+  fbox.SetParLimits(1, lo, q[1]);
+  fbox.SetParLimits(2, 0.5, 25.0);
+  fbox.SetParLimits(3, q[1], hi);
+  fbox.SetParLimits(4, 0.5, 25.0);
+  fbox.SetParLimits(5, 0.0, 0.25 * hmax + 1.0);
+
+  int status = h_ht.Fit(&fbox, "QBN0");
+  if(status == 0){
+    const double t0   = fbox.GetParameter(1);
+    const double tmax = fbox.GetParameter(3);
+    const double dt   = tmax - t0;
+    // Estimate drift gap from true track z-extent via histogram (GetMaximum does not index array branches)
+    TH1D h_gap_est("h_gap_est", "h_gap_est", 200, 0.0, 50.0);
+    intree->Draw("ionio_posF[2]-ionio_posI[2]>>h_gap_est", "", "goff");
+    h_gap_est.SetDirectory(nullptr);
+    const double gap_est = (h_gap_est.GetEntries() > 0 && h_gap_est.GetMean() > 0.2) ? h_gap_est.GetMean() : 6.0;
+    cout << Form("Hit-time boxcar fit: T0=%.2f ns (sig=%.2f), Tmax=%.2f ns (sig=%.2f), Tmid=%.2f ns, dT=%.2f ns, v_eff=%.4f mm/ns (gap=%.1f mm)",
+                 t0, fbox.GetParameter(2), tmax, fbox.GetParameter(4),
+                 0.5 * (t0 + tmax), dt, (dt > 1.0 ? gap_est / dt : 0.0), gap_est) << endl;
+  }
+}
+
 static string GetDataDir(){
   const char *env = getenv("PARSIFAL_data");
   return (env && env[0] != '\0') ? string(env) : string("data");
@@ -122,23 +165,48 @@ void Run_i(string ifolder, int iangle, bool append = false){
 	// Size
 	TH1I *h_size = new TH1I("h_size","h_size",20,0,20);
         intree->Draw("cluster1d_size>>h_size",cut,"goff");
-	// Time0
-	TH1F *h_time0 = new TH1F("h_time0","h_time0",100,0,100);
-        intree->Draw("cluster1d_time0>>h_time0",cut,"goff");
+	// Time0: fastest hit time of the signal cluster (0..500 ns covers uRWELL ~200 ns)
+	TH1D *h_time0 = new TH1D("h_time0","h_time0",250,0,500);
+        intree->Draw("cluster1d_time0>>h_time0",cut + " && cluster1d_time0>0 && cluster1d_time0<500","goff");
         TF1 *f_gaus_time0 = new TF1("f_gaus_time0","gaus");
-        h_time0->Fit("f_gaus_time0","WMQN0");
-	// Residual TPC
+        if(h_time0->GetEntries() >= 20){
+          // Core Gaussian fit in peak-centered window to prevent early noise outliers from pulling sigma
+          const double pk_t0 = h_time0->GetBinCenter(h_time0->GetMaximumBin());
+          const double lo_t0 = std::max(0.0, pk_t0 - 40.0);
+          const double hi_t0 = std::min(500.0, pk_t0 + 40.0);
+          f_gaus_time0->SetRange(lo_t0, hi_t0);
+          f_gaus_time0->SetParameters(h_time0->GetMaximum(), pk_t0, 10.0);
+          f_gaus_time0->SetParLimits(0, 0.0, h_time0->GetMaximum() * 5.0 + 1.0);
+          f_gaus_time0->SetParLimits(1, std::max(lo_t0, pk_t0 - 15.0), std::min(hi_t0, pk_t0 + 15.0));
+          f_gaus_time0->SetParLimits(2, 0.5 * h_time0->GetBinWidth(1), 40.0);
+          int t0_status = h_time0->Fit(f_gaus_time0, "QBRN0");
+          if(t0_status != 0){
+            f_gaus_time0->SetRange(0.0, 500.0);
+            FitBoundedGaussian(h_time0, f_gaus_time0, 0.5 * h_time0->GetBinWidth(1), 100.0);
+          }
+        } else {
+          FitBoundedGaussian(h_time0, f_gaus_time0, 0.5 * h_time0->GetBinWidth(1), 100.0);
+        }
+        // Hit-time boxcar fit for T0 / Tmax diagnostic calibration
+        MeasureHitTimeT0(intree);
+	// Residual TPC (require >=3 hits and exclude failed uTPC sentinel -9999)
+	TString tpc_cut = cut + " && cluster1d_size>=3 && cluster1d_positionTPC_X>-9000";
 	TH1D *h_TPC = new TH1D("h_TPC","h_TPC",100,-2,4);
-        intree->Draw("cluster1d_positionTPC_X-(ionio_posI[0]+ionio_posF[0])/2>>h_TPC",cut,"goff");
+        intree->Draw("cluster1d_positionTPC_X-(ionio_posI[0]+ionio_posF[0])/2>>h_TPC",tpc_cut,"goff");
         TF1 *f_gaus_TPC = new TF1 ("f_gaus_TPC","gaus");
-        h_TPC->Fit("f_gaus_TPC","WMQN0");
+        FitBoundedGaussian(h_TPC, f_gaus_TPC, 0.5 * h_TPC->GetBinWidth(1), 2.0);
 	// Residual CC
 	intree->Draw("cluster1d_positionCC_X-(ionio_posI[0]+ionio_posF[0])/2>>h_CC",cut,"goff");
         FitBoundedGaussian(h_CC, f_gaus_CC, cc_min_sigma, 2.0);
-	// Write summary metrics
-	float eff = (float)(intree->GetEntries(cut))/intree->GetEntries();
-	if(f_gaus_CC->GetParameter(2)*1000>500) eff = 0;
-	outfile<<Form("%i \t %.4f \t %.4f \t %.4f \t %.4f \t %.0f \t \t %.0f \t \t %.1f \t \t %.2f",iangle,qind_mpv,h_charge->GetMean(),rel_charge->GetMean(),h_size->GetMean(),f_gaus_CC->GetParameter(2)*1000,f_gaus_TPC->GetParameter(2)*1000,f_gaus_time0->GetParameter(2),eff)<<endl;
+	// Write summary metrics (apply 500 um CC noise guard only at normal incidence)
+	const Long64_t n_total = intree->GetEntries();
+	const Long64_t n_sig   = intree->GetEntries(cut);
+	const Long64_t n_tpc   = intree->GetEntries(tpc_cut);
+	float eff = (n_total > 0) ? (float)n_sig / (float)n_total : 0.0f;
+	if(iangle == 0 && f_gaus_CC->GetParameter(2)*1000>500) eff = 0;
+	const float tpc_frac = (n_sig > 0) ? (float)n_tpc / (float)n_sig : 0.0f;
+	const float eff_tpc  = eff * tpc_frac;
+	outfile<<Form("%i \t %.4f \t %.4f \t %.4f \t %.4f \t %.0f \t \t %.0f \t \t %.1f \t \t %.2f \t %.3f",iangle,qind_mpv,h_charge->GetMean(),rel_charge->GetMean(),h_size->GetMean(),f_gaus_CC->GetParameter(2)*1000,f_gaus_TPC->GetParameter(2)*1000,f_gaus_time0->GetParameter(2),eff,eff_tpc)<<endl;
 	}
       else
         cout<<name_ang<<" has no entries"<<endl;

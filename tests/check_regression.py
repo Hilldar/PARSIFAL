@@ -29,12 +29,12 @@ def parse_summary(path: pathlib.Path) -> dict:
     if not lines:
         raise ValueError(f"Empty summary file: {path}")
     fields = lines[-1].split()
-    if len(fields) != len(METRICS):
+    if len(fields) < len(METRICS):
         raise ValueError(
-            f"Expected {len(METRICS)} columns in {path}, got {len(fields)}: {lines[-1]}"
+            f"Expected at least {len(METRICS)} columns in {path}, got {len(fields)}: {lines[-1]}"
         )
     result = {}
-    for (name, cast), raw in zip(METRICS, fields):
+    for (name, cast), raw in zip(METRICS, fields[:len(METRICS)]):
         val = cast(raw)
         if isinstance(val, float) and not math.isfinite(val):
             raise ValueError(f"Non-finite value for {name} in {path}: {raw}")

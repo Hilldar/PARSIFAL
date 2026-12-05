@@ -65,8 +65,8 @@ void PARSIFAL::Initialization_rwell(){
   ionio = new Ionization(party,geo);
   //signal = new Signal(1,0,Bfield,geo); //APV
   // signal = new Signal(1,1,Bfield,geo); //TIGER
-  signal = new Signal(1,electronics_type,Bfield,geo); //TORA
-  recon = new Reconstruction(1,geo);
+  signal = new Signal(1,electronics_type,Bfield,geo);
+  recon = new Reconstruction(1,geo,electronics_type);
   event=0;
   Initialize_oFile();
   return;

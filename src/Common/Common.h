@@ -52,6 +52,7 @@ namespace PARSIFAL2{
   inline double Get_Effective_Drift_Time_Slope() {
     return (Drift_Time_Slope > 0.0) ? Drift_Time_Slope : 100.0;
   }
+  inline double T0_TPC_Override         = -1.0;  // Optional uTPC T0 override [ns] (<0 = auto per setup/ASIC)
   inline bool   Print_Plot_Above_Thr    = false; // Save waveform PDF/PNG for hits above threshold
   inline bool   Plot_Histo_Qt_APV       = false; // Save APV average waveforms apv_Qi_0..7 in output ROOT file
   // Special signals
@@ -115,8 +116,9 @@ namespace PARSIFAL2{
   const double ele_to_fC = 1.6e-4;
   //Reconstruction
   const int    dead_strip = 2;
-  const int    TPC_min_hit = 2;
-  const double extra_gap_range = 0.2;
+  // Minimum number of hits required for uTPC linear fit (excludes 1- and 2-hit clusters)
+  const int    TPC_min_hit = 3;
+  const double extra_gap_range = 1.5; // [mm] margin outside [0, gap] to avoid clipping jittered boundary hits
   //Plot
   //const bool plot_APV_histos = false;
 }

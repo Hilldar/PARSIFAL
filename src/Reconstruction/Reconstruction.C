@@ -1,29 +1,37 @@
 #include "Reconstruction/Reconstruction.h"
 namespace PARSIFAL2{
-  Reconstruction::Reconstruction(int setup, Geometry *geo):
+  Reconstruction::Reconstruction(int setup, Geometry *geo, int electronics):
     PrintInfo(true),
     PrintNTuple(true),
     geometry(geo),
-    Setup(setup)
+    Setup(setup),
+    Electronics(electronics)
   {
-    if(Get_PrintInfo()){
-      cout<<"----   New Reconstruction    ----"<<endl;
-      cout<<"----------------------"<<endl;
-    }
     if(Get_Setup()==0){
       Set_Drift_Velocity(0.037); // mm/ns
-      Set_T0_TPC(141); //ns
+      Set_T0_TPC(T0_TPC_Override >= 0.0 ? T0_TPC_Override : 141.0); // ns
     }
     else if(Get_Setup()==1){
-      Set_Drift_Velocity(0.021); // mm/ns  <-- from measurement on sim
-      //Set_Drift_Velocity(0.039); // mm/ns  <-- from simulation and std values
-      Set_T0_TPC(0); //ns 
+      // Derive uRWELL drift velocity directly from ElectronDrift slope [ns/cm] -> [mm/ns]
+      Set_Drift_Velocity(10.0 / Get_Effective_Drift_Time_Slope());
+      // Default T0 [ns] on PARSIFAL's internal clock: t_particle (50 ns) +
+      // TemporalShiftDrift[0] (120 ns) + ASIC front-end shaping/time-extraction delay
+      double t0_default = 197.0; // APV25 (Fermi-Dirac half-rise fit)
+      if(Electronics == 1)      t0_default = 195.0; // TIGER (T-branch threshold crossing)
+      else if(Electronics == 2) t0_default = 215.0; // TORA (shaper threshold crossing)
+      Set_T0_TPC(T0_TPC_Override >= 0.0 ? T0_TPC_Override : t0_default);
     }
     else{
       cout<<"<>-<>  <>-<>  <>-<>  <>-<>  <>-<>"<<endl;
       cout<<"<>-<>    Reconstruction     <>-<>"<<endl;
       cout<<"<>-<>  Check the setup ID   <>-<>"<<endl;
       cout<<"<>-<>  <>-<>  <>-<>  <>-<>  <>-<>"<<endl;      
+    }
+    if(Get_PrintInfo()){
+      cout<<"----   New Reconstruction    ----"<<endl;
+      cout<<"uTPC drift velocity : "<<Get_Drift_Velocity()<<" mm/ns"<<endl;
+      cout<<"uTPC T0             : "<<Get_T0_TPC()<<" ns"<<endl;
+      cout<<"----------------------"<<endl;
     }
   };
   vector<Hit*> Reconstruction::Digitize(vector<ElectronicChannel*> chan){
@@ -146,19 +154,32 @@ namespace PARSIFAL2{
     }
     // Corrections
     Correction_Iso(cl1D->Get_Size(),&position_tpc,&drift_tpc,&q_tpc);
-    // uTPC linear fit
-    if(static_cast<int>(position_tpc.size()) > TPC_min_hit){
+    // uTPC linear fit: analytical weighted least-squares of x(z) = a + b * z
+    // Weighted by 1 / dpos_tpc^2; non-singular at 0 deg and immune to vertical-line collapse
+    // Requires at least TPC_min_hit (3) in-gap hits (excludes 2-hit clusters)
+    if(static_cast<int>(position_tpc.size()) >= TPC_min_hit){
       if(print_TPC) for(size_t i=0;i<position_tpc.size();i++) cout<<"hit: "<<i<<" X: "<<position_tpc.at(i)<<" Z: "<<drift_tpc.at(i)<<endl;
-      TGraphErrors g(position_tpc.size(), &position_tpc[0], &drift_tpc[0], &dpos_tpc[0], &ddrift_tpc[0]);
-      TF1 f("f", "pol1");
-      // Fit once with N0 (no canvas creation/drawing) unless diagnostic plotting is enabled
-      g.Fit(&f, print_TPC ? "QM" : "QMN0");
-      double q = f.GetParameter(0);
-      double m = f.GetParameter(1);
-      if(std::fabs(m) < 1e-12) return -9999;
-      double tpc = (0.5 * gap - q) / m;
+      double sw = 0.0, sx = 0.0, sz = 0.0, szz = 0.0, sxz = 0.0;
+      for(size_t i = 0; i < position_tpc.size(); ++i){
+        const double sig_x = dpos_tpc.at(i);
+        if(sig_x <= 0.0) continue;
+        const double w = 1.0 / (sig_x * sig_x);
+        sw  += w;
+        sx  += w * position_tpc.at(i);
+        sz  += w * drift_tpc.at(i);
+        szz += w * drift_tpc.at(i) * drift_tpc.at(i);
+        sxz += w * position_tpc.at(i) * drift_tpc.at(i);
+      }
+      if(sw <= 0.0) return -9999;
+      const double mx = sx / sw;
+      const double mz = sz / sw;
+      const double denom = szz - sw * mz * mz;
+      if(denom <= 1e-12) return -9999;
+      const double b = (sxz - sw * mx * mz) / denom;
+      const double tpc = mx + b * (0.5 * gap - mz);
       // Draw diagnostic plot only when requested
       if(print_TPC) {
+	TGraphErrors g(position_tpc.size(), &position_tpc[0], &drift_tpc[0], &dpos_tpc[0], &ddrift_tpc[0]);
 	TCanvas c_tpc("c_tpc","c_tpc",800,600);
 	g.Draw("AP");
 	vector<double> x_mc, z_mc;
@@ -174,24 +195,24 @@ namespace PARSIFAL2{
 	TGraph g_mc(z_mc.size(),&x_mc[0],&z_mc[0]);
 	g_mc.SetMarkerStyle(24);
 	g_mc.SetMarkerColor(kBlue);
-	g.GetYaxis()->SetRangeUser(0,5);
+	g.GetYaxis()->SetRangeUser(0,gap);
 	g.SetMarkerStyle(20);
 	g.SetMarkerColor(kRed);
-	TLine l_recY(c_tpc.GetUxmin(),2.5,tpc,2.5);
+	TLine l_recY(c_tpc.GetUxmin(),0.5*gap,tpc,0.5*gap);
 	l_recY.SetLineColor(kRed);
 	l_recY.Draw("");
-	TLine l_recX(tpc,0,tpc,2.5);
+	TLine l_recX(tpc,0,tpc,0.5*gap);
 	l_recX.SetLineColor(kRed);
 	l_recX.Draw("");
 	double mc_half_gap = 0.5*(ionio->Get_PositionFinal().Get_X()+ionio->Get_PositionInitial().Get_X());
-	TLine l_mcX(mc_half_gap,0,mc_half_gap,5);
+	TLine l_mcX(mc_half_gap,0,mc_half_gap,gap);
         l_mcX.SetLineColor(kBlue);
         l_mcX.Draw();
-	TLine l_mcX_left(mc_left,0,mc_left,5);
+	TLine l_mcX_left(mc_left,0,mc_left,gap);
 	l_mcX_left.SetLineColor(kBlue);
 	l_mcX_left.SetLineStyle(10);
 	l_mcX_left.Draw();
-	TLine l_mcX_right(mc_right,0,mc_right,5);
+	TLine l_mcX_right(mc_right,0,mc_right,gap);
 	l_mcX_right.SetLineColor(kBlue);
 	l_mcX_right.SetLineStyle(10);
         l_mcX_right.Draw();
