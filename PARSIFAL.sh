@@ -26,8 +26,9 @@ fi
 ##################
 # PARSIFAL:BEGIN #
 ##################
+PARSIFAL="${PARSIFAL:-$QUI}"
 start=$(date +%s.%N)
-cd $PARSIFAL
+cd "$PARSIFAL"
 #################
 # PARSIFAL:NAME #
 #################
@@ -37,7 +38,7 @@ echo " ## PARSIFAL ##"
 echo " ###############"
 echo
 
-while getopts "MmehSAO" OPTION; do
+while getopts "MmethSAO" OPTION; do
     case $OPTION in
 	e)
 	    echo "Hello world"
@@ -50,6 +51,7 @@ while getopts "MmehSAO" OPTION; do
         echo ""
 	    echo "   -m     ->   make PARSIFAL"
 	    echo "   -M     ->   make clean all"
+	    echo "   -t     ->   run deterministic 3-ASIC regression test"
             echo "   -e     ->   to execute echo \"hello world\""
 	    echo "   -S i   ->   run scan angle in i config"
 	    echo "   -S i j ->   run i config and j angle (deg)"  
@@ -64,13 +66,13 @@ while getopts "MmehSAO" OPTION; do
 	    make clean all
 	    ;;
 	t)
-	    ./bin/Test
+	    bash tests/regression_test.sh
 	    ;;
 	S)
 	    mkdir -p pdf/backup
-	    rm -rf pdf/backup/*
-	    find pdf -maxdepth 1 -type f -exec mv -t pdf/backup {} +
-	    if [ -z $3 ]
+	    # Archive only per-event channel debug plots without touching scan PDFs or presentations
+	    find pdf -maxdepth 1 -type f \( -name 'Event_*_Channel_*.pdf' -o -name 'Event_*_Channel_*.png' \) -exec mv -t pdf/backup {} +
+	    if [ -z "$3" ]
 	    then 
 		./bin/Simulate $2 0
 		./bin/Analysis $2 0
@@ -83,7 +85,7 @@ while getopts "MmehSAO" OPTION; do
 	    fi
 	    ;;
 	A)
-	    if [ -z $3 ]
+	    if [ -z "$3" ]
             then
                 ./bin/Analysis $2
             else
@@ -96,7 +98,7 @@ while getopts "MmehSAO" OPTION; do
 	    head -n 1 run_list.txt
 	    awk -v r="$2" '$1 == r { print; exit }' run_list.txt
 	    echo
-            echo -e "Angle \t Qind MPV \t Qread \t \t RatioQ \t Size \t \t CCres \t \t TPCres \t T0res \t \t Eff"
+            echo -e "Angle \t Qind MPV \t Qread \t \t RatioQ \t Size \t \t CCres \t \t TPCres \t T0res \t \t Eff \t \t Eff_TPC"
             cat data/$2/summary.txt
             echo
             ;;
