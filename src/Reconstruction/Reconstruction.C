@@ -57,15 +57,27 @@ namespace PARSIFAL2{
 	Cluster1D *clus = new Cluster1D(hit.at(0));
 	cluster.push_back(clus);
       }
-      else if(
-	      Get_Hit_type(i) == Get_Hit_type(i-1) &&
-	      abs(Get_Hit_channel(i) - Get_Hit_channel(i-1)) <= (1+dead_strip)
-	      ){
-	cluster.at(cluster.size()-1)->Set_HitID(static_cast<int>(i));
-      }
-      else{
-	Cluster1D *clus = new Cluster1D(hit.at(i));
-	cluster.push_back(clus);
+      else {
+	const int dch = abs(Get_Hit_channel(i) - Get_Hit_channel(i-1));
+	bool time_compat = true;
+	// Apply temporal cut across dead-strip gaps (dch > 1) so dead_strip=2 never merges
+	// out-of-time noise hits while an isolated interior time-fit outlier cannot split a contiguous cluster.
+	if(Cluster_Max_dT_ns > 0.0 && dch > 1){
+	  const double t_cur  = Get_Hit_T(i);
+	  const double t_prev = Get_Hit_T(i-1);
+	  if(t_cur >= 0.0 && t_prev >= 0.0 && std::fabs(t_cur - t_prev) > Cluster_Max_dT_ns){
+	    time_compat = false;
+	  }
+	}
+	if(Get_Hit_type(i) == Get_Hit_type(i-1) &&
+	   dch <= (1+dead_strip) &&
+	   time_compat){
+	  cluster.at(cluster.size()-1)->Set_HitID(static_cast<int>(i));
+	}
+	else{
+	  Cluster1D *clus = new Cluster1D(hit.at(i));
+	  cluster.push_back(clus);
+	}
       }
     }
     // Finalize the clusters
@@ -154,28 +166,107 @@ namespace PARSIFAL2{
     }
     // Corrections
     Correction_Iso(cl1D->Get_Size(),&position_tpc,&drift_tpc,&q_tpc);
-    // uTPC linear fit: analytical weighted least-squares of x(z) = a + b * z
-    // Weighted by 1 / dpos_tpc^2; non-singular at 0 deg and immune to vertical-line collapse
-    // Requires at least TPC_min_hit (3) in-gap hits (excludes 2-hit clusters)
+    // uTPC linear fit: weighted Total Least Squares (Deming + York 2004) for x(z) = a + b * z.
+    // Accounts for both strip coordinate uncertainty sigma_x and drift-time uncertainty sigma_z = sigma_t * v_d,
+    // eliminating OLS regression dilution on inclined tracks while staying non-singular at 0 deg.
     if(static_cast<int>(position_tpc.size()) >= TPC_min_hit){
       if(print_TPC) for(size_t i=0;i<position_tpc.size();i++) cout<<"hit: "<<i<<" X: "<<position_tpc.at(i)<<" Z: "<<drift_tpc.at(i)<<endl;
-      double sw = 0.0, sx = 0.0, sz = 0.0, szz = 0.0, sxz = 0.0;
-      for(size_t i = 0; i < position_tpc.size(); ++i){
-        const double sig_x = dpos_tpc.at(i);
-        if(sig_x <= 0.0) continue;
-        const double w = 1.0 / (sig_x * sig_x);
-        sw  += w;
-        sx  += w * position_tpc.at(i);
-        sz  += w * drift_tpc.at(i);
-        szz += w * drift_tpc.at(i) * drift_tpc.at(i);
-        sxz += w * position_tpc.at(i) * drift_tpc.at(i);
+      const size_t n_pts = position_tpc.size();
+      std::vector<double> sx2(n_pts, 0.0), sz2(n_pts, 0.0);
+      double sum_w = 0.0, sum_wx = 0.0, sum_wz = 0.0;
+      double sum_sx2 = 0.0, sum_sz2 = 0.0;
+      for(size_t i = 0; i < n_pts; ++i){
+        const double sig_x = (dpos_tpc.at(i) > 1e-6) ? dpos_tpc.at(i) : 0.1;
+        double sig_z = ddrift_tpc.at(i);
+        if(sig_z <= 0.0) sig_z = 2.0 * Get_Drift_Velocity();
+        sig_z = std::clamp(sig_z, 0.05, 2.0);
+        sx2[i] = sig_x * sig_x;
+        sz2[i] = sig_z * sig_z;
+        const double w = 1.0 / sx2[i];
+        sum_w   += w;
+        sum_wx  += w * position_tpc.at(i);
+        sum_wz  += w * drift_tpc.at(i);
+        sum_sx2 += sx2[i];
+        sum_sz2 += sz2[i];
       }
-      if(sw <= 0.0) return -9999;
-      const double mx = sx / sw;
-      const double mz = sz / sw;
-      const double denom = szz - sw * mz * mz;
-      if(denom <= 1e-12) return -9999;
-      const double b = (sxz - sw * mx * mz) / denom;
+      if(sum_w <= 0.0) return -9999;
+
+      // Exact closed-form weighted Deming slope initialization
+      const double mx0 = sum_wx / sum_w;
+      const double mz0 = sum_wz / sum_w;
+      double Szz = 0.0, Sxx = 0.0, Sxz = 0.0;
+      for(size_t i = 0; i < n_pts; ++i){
+        const double w = 1.0 / sx2[i];
+        const double du = drift_tpc.at(i) - mz0;
+        const double dv = position_tpc.at(i) - mx0;
+        Szz += w * du * du;
+        Sxx += w * dv * dv;
+        Sxz += w * du * dv;
+      }
+      if(Szz <= 1e-12) return -9999;
+
+      const double delta = (sum_sz2 > 1e-12) ? (sum_sx2 / sum_sz2) : 1e6;
+      const double A = Sxx - delta * Szz;
+      const double disc = std::sqrt(A * A + 4.0 * delta * Sxz * Sxz);
+      double b = 0.0;
+      if(std::fabs(Sxz) > 1e-12){
+        b = (A >= 0.0) ? ((A + disc) / (2.0 * Sxz))
+                       : ((2.0 * delta * Sxz) / (-A + disc));
+      } else {
+        if(A > 0.0) return -9999;
+        b = 0.0;
+      }
+
+      // Refine with exact per-point York (2004) weighted TLS iterations
+      auto eval_york = [&](double slope, double& out_mx, double& out_mz) -> double {
+        double Wsum = 0.0, Wx = 0.0, Wz = 0.0;
+        for(size_t i = 0; i < n_pts; ++i){
+          const double Wi = 1.0 / (sx2[i] + slope * slope * sz2[i]);
+          Wsum += Wi;
+          Wx   += Wi * position_tpc.at(i);
+          Wz   += Wi * drift_tpc.at(i);
+        }
+        out_mx = Wx / Wsum;
+        out_mz = Wz / Wsum;
+        double chi2 = 0.0;
+        for(size_t i = 0; i < n_pts; ++i){
+          const double Wi = 1.0 / (sx2[i] + slope * slope * sz2[i]);
+          const double r = (position_tpc.at(i) - out_mx) - slope * (drift_tpc.at(i) - out_mz);
+          chi2 += Wi * r * r;
+        }
+        return chi2;
+      };
+
+      double mx = mx0, mz = mz0;
+      double best_chi2 = eval_york(b, mx, mz);
+      for(int iter = 0; iter < 12; ++iter){
+        double num = 0.0, den = 0.0;
+        for(size_t i = 0; i < n_pts; ++i){
+          const double Wi = 1.0 / (sx2[i] + b * b * sz2[i]);
+          const double ui = drift_tpc.at(i) - mz;
+          const double vi = position_tpc.at(i) - mx;
+          const double beta = Wi * (ui * sx2[i] + b * vi * sz2[i]);
+          num += Wi * beta * vi;
+          den += Wi * beta * ui;
+        }
+        if(std::fabs(den) <= 1e-12) break;
+        const double b_next = num / den;
+        if(!std::isfinite(b_next)) break;
+        double mx_next = mx, mz_next = mz;
+        const double chi2_next = eval_york(b_next, mx_next, mz_next);
+        if(chi2_next <= best_chi2 + 1e-12){
+          const double db = std::fabs(b_next - b);
+          b = b_next;
+          mx = mx_next;
+          mz = mz_next;
+          best_chi2 = chi2_next;
+          if(db < 1e-7) break;
+        } else {
+          break;
+        }
+      }
+
+      if(!std::isfinite(b) || std::fabs(b) > 5.0) return -9999;
       const double tpc = mx + b * (0.5 * gap - mz);
       // Draw diagnostic plot only when requested
       if(print_TPC) {

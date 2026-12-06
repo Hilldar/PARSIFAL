@@ -1815,7 +1815,10 @@ namespace PARSIFAL2{
   }
 
   double Readout::Get_dTime_TIGER(ElectronicChannel *ch){
-    return timestep_TIGER;
+    // 1-sigma single-hit timing uncertainty: electronic jitter when T_fine (50 ps LSB) is enabled,
+    // or uniform quantization sigma (6.25 / sqrt(12) ns) in coarse-only mode.
+    if(enable_tfine_tiger) return std::max(jitter_TIGER, 0.05 / std::sqrt(12.0));
+    return timestep_TIGER / std::sqrt(12.0);
   }
 
   double Readout::Get_Charge_TORA(ElectronicChannel *ch){
@@ -1913,7 +1916,8 @@ namespace PARSIFAL2{
   }
 
   double Readout::Get_dTime_TORA(ElectronicChannel *ch){
-    return timestep_TORA;
+    // 1-sigma uniform quantization uncertainty for TORA 5 ns TDC step
+    return timestep_TORA / std::sqrt(12.0);
   }
 
 

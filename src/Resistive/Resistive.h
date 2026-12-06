@@ -43,6 +43,12 @@ namespace PARSIFAL2{
     double cached_pitch_x = -1.0;
     double cached_pitch_y = -1.0;
     int cached_n_sub = 0;
+    int cached_n_strip = 0;
+    double cached_rsq = -1.0;
+    double cached_d1 = -1.0;
+    double cached_eps_r1 = -1.0;
+    double cached_hq = -1.0;
+    double cached_d2 = -1.0;
     std::vector<double> cached_kernel_x;
     std::vector<double> cached_kernel_y;
     std::vector<double> BuildRieglerKernelTable(double pitch, int n_strip_max, int max_dt, int n_sub) const;

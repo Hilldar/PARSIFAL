@@ -98,7 +98,7 @@ while getopts "MmethSAO" OPTION; do
 	    head -n 1 run_list.txt
 	    awk -v r="$2" '$1 == r { print; exit }' run_list.txt
 	    echo
-            echo -e "Angle \t Qind MPV \t Qread \t \t RatioQ \t Size \t \t CCres \t \t TPCres \t T0res \t \t Eff \t \t Eff_TPC"
+            echo -e "Angle \t Qind MPV \t Qread \t \t RatioQ \t Size \t \t CCres \t \t TPCres \t T0res \t \t Eff \t \t Eff_TPC \t CCrms"
             cat data/$2/summary.txt
             echo
             ;;

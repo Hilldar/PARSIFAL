@@ -1,4 +1,5 @@
 #include "Geometry/Geometry.h"
+#include <cmath>
 using namespace std;
 namespace PARSIFAL2{
 
@@ -49,7 +50,14 @@ namespace PARSIFAL2{
     return geo;
   }
   Geometry* Planar1D(double pitch1, double driftgap){
-    Geometry *geo = new Geometry(type_X,1,pitch1,0,50,0,driftgap,driftgap, 0);
+    // Ensure at least 50 strips and at least 19.2 mm active width for fine-pitch setups
+    int n_strips = 50;
+    if(pitch1 > 0.0){
+      int needed = static_cast<int>(std::ceil(19.2 / pitch1)) + 2;
+      if(needed % 2 != 0) needed++;
+      if(needed > n_strips) n_strips = needed;
+    }
+    Geometry *geo = new Geometry(type_X,1,pitch1,0,n_strips,0,driftgap,driftgap, 0);
     return geo;
   }
   Geometry* Planar2D(double pitch1, double pitch2, double driftgap){

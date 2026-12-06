@@ -6,13 +6,13 @@
     "nevents": 10,
     "metrics": {
       "angle": 0,
-      "QindMPV": 90.3528,
+      "QindMPV": 120.9339,
       "Qread": 93.4313,
       "RatioQ": 0.7159,
       "Size": 4.1,
       "CCres": 39.0,
-      "TPCres": 2000.0,
-      "T0res": 100.0,
+      "TPCres": 1237.0,
+      "T0res": 44.0,
       "Eff": 1.0
     }
   },
@@ -23,13 +23,13 @@
     "nevents": 10,
     "metrics": {
       "angle": 0,
-      "QindMPV": 68.804,
+      "QindMPV": 92.0916,
       "Qread": 70.4053,
       "RatioQ": 0.7081,
       "Size": 2.5,
-      "CCres": 50.0,
-      "TPCres": 51.0,
-      "T0res": 11.4,
+      "CCres": 34.0,
+      "TPCres": 38.0,
+      "T0res": 6.5,
       "Eff": 1.0
     }
   },
@@ -40,13 +40,13 @@
     "nevents": 10,
     "metrics": {
       "angle": 0,
-      "QindMPV": 90.3528,
-      "Qread": 85.2745,
+      "QindMPV": 120.9339,
+      "Qread": 85.2744,
       "RatioQ": 0.655,
       "Size": 3.0,
-      "CCres": 47.0,
-      "TPCres": 51.0,
-      "T0res": 26.8,
+      "CCres": 24.0,
+      "TPCres": 20.0,
+      "T0res": 9.6,
       "Eff": 1.0
     }
   }

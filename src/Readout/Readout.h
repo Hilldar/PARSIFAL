@@ -134,6 +134,7 @@ namespace PARSIFAL2{
     ElectronicChannel*         Get_Channel       (int ich) {return channel.at(ich);};
     vector<ElectronicChannel*> Get_Channels      () {return channel;}
     int                        Get_N_Channels    () {return channel.size();};
+    Geometry*                  Get_Geometry      () const {return geometry;};
     void                       Clean             () {for(size_t i=0;i<channel.size();i++) channel.at(i)->ResetNelectrons();};
     void                       Set_Noise_fC      (double io);
     void                       Set_Threshold_fC  (double io){threshold_fC=io;};

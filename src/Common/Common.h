@@ -116,6 +116,7 @@ namespace PARSIFAL2{
   const double ele_to_fC = 1.6e-4;
   //Reconstruction
   const int    dead_strip = 2;
+  inline double Cluster_Max_dT_ns = 250.0; // Max time gap [ns] between consecutive hits in a cluster (<=0 disables cut)
   // Minimum number of hits required for uTPC linear fit (excludes 1- and 2-hit clusters)
   const int    TPC_min_hit = 3;
   const double extra_gap_range = 1.5; // [mm] margin outside [0, gap] to avoid clipping jittered boundary hits

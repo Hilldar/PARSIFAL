@@ -22,7 +22,10 @@ namespace PARSIFAL2{
     int gain_speedup = 100;//1000; //3:1000 (top)  . 4:100 (nice). 5:10000 (approximate) . 6:100000 (no)
     if(NO_Gain) gain_speedup = 1;
     if(Fix_Gain) gain_speedup = FIX_GAIN;
-    if(primary.empty()) return reado->Read();
+    if(primary.empty()){
+      Set_Total_Electron_Gained(0);
+      return reado->Read();
+    }
     //#pragma omp parallel for
     for(size_t iprimi=0;iprimi<primary.size();iprimi++){ //loop on the primary electron clusters 
       for(int iele=0; iele<primary.at(iprimi)->Get_NumberOfSecondary();iele++){ //loop on the electrons inside the primary clusters
@@ -32,14 +35,12 @@ namespace PARSIFAL2{
 
 	// triple-GEM
 	if(setup==0){
-	  int n_macro = gain_this / gain_speedup;
-	  int weight = gain_speedup;
-	  if(n_macro == 0) {
-	    n_macro = 1;
-	    weight = gain_this;
-	  }
-	  tot_gained += n_macro * weight;
-	  for(int igain=0; igain<n_macro; igain++){ // loop on the gained electrons via amplification
+	  const int n_macro = gain_this / gain_speedup;
+	  const int rem = gain_this % gain_speedup;
+	  const int n_steps = n_macro + (rem > 0 ? 1 : 0);
+	  tot_gained += gain_this;
+	  for(int igain=0; igain<n_steps; igain++){ // loop on the gained macro-electrons via amplification
+	    const int weight = (igain < n_macro) ? gain_speedup : rem;
 	    int view = reado->Define_View();
 	    double z    = primary.at(iprimi)->Get_Position().Get_Z();
 	    double time = primary.at(iprimi)->Get_Position().Get_T();
@@ -63,25 +64,42 @@ namespace PARSIFAL2{
 
 	// µ-RWELL
 	else if(setup==1){
-	  int view = reado->Define_View();
 	  double z    = primary.at(iprimi)->Get_Position().Get_Z();
 	  double time = primary.at(iprimi)->Get_Position().Get_T();
 	  time += drift->Get_Drift_T(z);
 	  time += resisto->Get_Diff_T(z);
 	  tot_gained += gain_this;
-	  if(view == Xview) {
-	    double x = primary.at(iprimi)->Get_Position().Get_X();
-	    x += drift->Get_Drift_X(z);
-	    //x += resisto->Get_Diff_X(x); //old resistive approach
-	    reado->Induce_on_channel(Xview,x,time,gain_this);
+	  const int n_views = reado->Get_Geometry()->Get_NumberOfView();
+	  const double cs = reado->Get_Geometry()->Get_ChargeSharing();
+	  if(n_views == 2 && cs > 0.0){
+	    // 2D capacitive charge sharing: induce simultaneously on X and Y strips
+	    const int w_y = static_cast<int>(std::llround(gain_this * (cs / (1.0 + cs))));
+	    const int w_x = gain_this - w_y;
+	    if(w_x > 0){
+	      double x = primary.at(iprimi)->Get_Position().Get_X() + drift->Get_Drift_X(z);
+	      reado->Induce_on_channel(Xview,x,time,w_x);
+	    }
+	    if(w_y > 0){
+	      double y = primary.at(iprimi)->Get_Position().Get_Y() + drift->Get_Drift_Y(z);
+	      reado->Induce_on_channel(Yview,y,time,w_y);
+	    }
 	  }
-	  else if(view == Yview) {
-	    double y = primary.at(iprimi)->Get_Position().Get_Y();
-	    y += drift->Get_Drift_Y(z);
-	    //y += resisto->Get_Diff_Y(y); //old resistive approach
-	    reado->Induce_on_channel(Yview,y,time,gain_this);
+	  else{
+	    int view = reado->Define_View();
+	    if(view == Xview) {
+	      double x = primary.at(iprimi)->Get_Position().Get_X();
+	      x += drift->Get_Drift_X(z);
+	      //x += resisto->Get_Diff_X(x); //old resistive approach
+	      reado->Induce_on_channel(Xview,x,time,gain_this);
+	    }
+	    else if(view == Yview) {
+	      double y = primary.at(iprimi)->Get_Position().Get_Y();
+	      y += drift->Get_Drift_Y(z);
+	      //y += resisto->Get_Diff_Y(y); //old resistive approach
+	      reado->Induce_on_channel(Yview,y,time,gain_this);
+	    }
+	    else cout<<"Error in Signal::Generate_Signal --> no induction defined for this Readout type \n";
 	  }
-	  else cout<<"Error in Signal::Generate_Signal --> no induction defined for this Readout type \n";
 	} //end µ-RWELL
 	
       } //end loop on electrons in the primary cluster

@@ -226,6 +226,7 @@ static void Write_InfoSim(const string& info_path,
        << "Capacitive Induction       : " << on_off(!NO_Capacitive) << "\n"
        << "uTPC Correction            : " << on_off(!NO_uTPC_Correction) << "\n"
        << "uTPC T0 Override           : " << (T0_TPC_Override >= 0.0 ? to_string(T0_TPC_Override) + " ns" : string("auto")) << "\n"
+       << "Cluster Max dT Cut         : " << (Cluster_Max_dT_ns > 0.0 ? to_string(Cluster_Max_dT_ns) + " ns" : string("OFF")) << "\n"
        << "TORA Shaper Order          : " << TORA_shaper_order << "\n"
        << "Resistive Model            : Riegler (2016) Multilayer Exact\n"
        << "Plot Hits Above Thr        : " << on_off(Print_Plot_Above_Thr) << "\n"
@@ -436,7 +437,8 @@ static void PrintUsage(const char* prog) {
        << "  --drift-slope <ns/cm>    Override uRWELL drift time slope (default 100.0 ns/cm)\n"
        << "  --drift-gap <mm>         Override Drift_Gap [mm] from run_list.txt (default 6.0 mm)\n"
        << "  --apv-sat <ADC>          Override APV25 saturation ceiling [ADC] (default 1970)\n"
-       << "  --t0-tpc <ns>            Override uTPC T0 [ns] (<0 = auto per setup/ASIC)\n";
+       << "  --t0-tpc <ns>            Override uTPC T0 [ns] (<0 = auto per setup/ASIC)\n"
+       << "  --cluster-dt <ns>        Max time gap between consecutive hits in a cluster (default 250 ns; <=0 disables)\n";
 }
 
 int main(int argc, char* argv[]){
@@ -491,6 +493,7 @@ int main(int argc, char* argv[]){
       else if(arg == "--drift-gap"){ if(!need_val(arg)) return 1; g_override_drift_gap = stod(argv[++i]); if(g_override_drift_gap <= 0.0){ cerr << "ERROR: --drift-gap must be > 0 mm" << endl; return 1; } }
       else if(arg == "--apv-sat"){ if(!need_val(arg)) return 1; saturation_APV = stod(argv[++i]); if(saturation_APV <= 0.0){ cerr << "ERROR: --apv-sat must be > 0 ADC" << endl; return 1; } }
       else if(arg == "--t0-tpc"){ if(!need_val(arg)) return 1; T0_TPC_Override = stod(argv[++i]); }
+      else if(arg == "--cluster-dt"){ if(!need_val(arg)) return 1; Cluster_Max_dT_ns = stod(argv[++i]); }
       else if(arg == "-h" || arg == "--help"){ PrintUsage(argv[0]); return 0; }
       else {
         cerr << "ERROR: unknown option '" << arg << "'" << endl;

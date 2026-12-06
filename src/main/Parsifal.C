@@ -59,7 +59,18 @@ void PARSIFAL::Initialization_rwell(){
   cout<<"Ciao"<<endl;
   file = new TFile(name_outfile,"RECREATE");
   tree = new TTree("tree","tree");
-  geo = Planar1D(strip_pitch, drift_gap);
+  // Adaptive strip count: keep 50 strips for standard runs, expand automatically
+  // for large angles, large drift gaps, or fine pitches so tracks + resistive tails stay in-bounds.
+  const double track_dx = std::fabs(drift_gap * std::tan(party_angle_xz[0]));
+  const double req_half_x = track_dx + 10.0 * strip_pitch;
+  int n_strips = 50;
+  if(strip_pitch > 0.0){
+    int needed = static_cast<int>(std::ceil(2.0 * req_half_x / strip_pitch)) + 4;
+    if(needed % 2 != 0) needed++;
+    if(needed > n_strips) n_strips = needed;
+  }
+  geo = (n_strips > 50) ? Planar1D(strip_pitch, n_strips, drift_gap, drift_gap)
+                        : Planar1D(strip_pitch, drift_gap);
   D4 = new Position(0,0,0,0);
   party = new Particle(2, D4, party_angle_xz[0], -0.0, geo);
   ionio = new Ionization(party,geo);

@@ -53,9 +53,14 @@ namespace PARSIFAL2{
     const double c1   = eps1 / d1; // insulator capacitance per unit area [ns / (Ohm * mm^2)]
     const double R_sq = std::max(1e-6, Resistive_sq_MOhm) * 1e6;
 
-    // Three-segment non-uniform k grid covering slow diffusive modes (k -> 0) and prompt peak (large k)
+    // Three-segment non-uniform k grid covering slow diffusive modes (k -> 0) and prompt peak (large k).
+    // Adapt segment 3 step size to stay safely below Nyquist (dk <= pi / (2.5 * x_max)) for wide pitch / low R_sq.
+    const double x_max_mm = (static_cast<double>(n_strip_max) + 0.5) * pitch;
+    const double dk3_nyq = (x_max_mm > 0.0) ? (TMath::Pi() / (2.5 * x_max_mm)) : 0.46;
+    const int n_seg3_req = static_cast<int>(std::ceil((250.0 - 20.0) / dk3_nyq)) + 1;
+    const int n_seg3 = std::clamp(std::max(500, n_seg3_req), 500, 4000);
     std::vector<double> k_grid;
-    k_grid.reserve(1600);
+    k_grid.reserve(static_cast<size_t>(1100 + n_seg3));
     auto append_lin = [&](double a, double b, int n, bool skip_first) {
       for(int i = skip_first ? 1 : 0; i < n; i++) {
         k_grid.push_back(a + (b - a) * static_cast<double>(i) / static_cast<double>(n - 1));
@@ -63,7 +68,7 @@ namespace PARSIFAL2{
     };
     append_lin(1e-4,   2.0,  500, false);
     append_lin(2.0,   20.0,  600, true);
-    append_lin(20.0, 250.0,  500, true);
+    append_lin(20.0, 250.0, n_seg3, true);
     const size_t nk = k_grid.size();
 
     // Trapezoidal quadrature weights dk
@@ -139,7 +144,6 @@ namespace PARSIFAL2{
   }
 
   void Resistive::Resist(){
-    const int n_strip_resistive = 7;
     const int n_ch = readout->Get_N_Channels();
     if(skip_resistive) {
       #pragma omp parallel for
@@ -174,12 +178,39 @@ namespace PARSIFAL2{
         if(t == Xview && pitch_x == 0.0) pitch_x = readout->Get_Channel(ich)->Get_Pitch();
         if(t == Yview && pitch_y == 0.0) pitch_y = readout->Get_Channel(ich)->Get_Pitch();
       }
-      if(!kernel_cache_valid || pitch_x != cached_pitch_x || pitch_y != cached_pitch_y || n_sub != cached_n_sub){
+      // Adaptive neighbor strip half-width: keeps 7 strips for standard DLC (R_sq >= 35 MOhm/sq),
+      // expands automatically at low R_sq / small pitch to avoid charge truncation.
+      constexpr double eps0 = 8.854187817e-6;
+      const double cur_d1 = std::max(1e-4, Resistive_d1_mm);
+      const double cur_d2 = std::max(0.1, geometry ? geometry->Get_DriftGap() : 6.0);
+      const double cur_rsq = std::max(1e-6, Resistive_sq_MOhm);
+      const double cur_eps = Resistive_eps_r1;
+      const double cur_hq = Resistive_hq_mm;
+      const double c1 = (cur_eps * eps0) / cur_d1;
+      const double sigma_max_mm = std::sqrt(2.0 * static_cast<double>(max_dt) / (cur_rsq * 1e6 * c1));
+      const double min_pitch = (pitch_x > 0.0 && pitch_y > 0.0) ? std::min(pitch_x, pitch_y)
+                             : (pitch_x > 0.0 ? pitch_x : pitch_y);
+      int n_strip_resistive = 7;
+      if(min_pitch > 0.0){
+        const int needed = static_cast<int>(std::ceil((4.5 * sigma_max_mm) / min_pitch)) + 2;
+        n_strip_resistive = std::clamp(std::max(7, needed), 7, std::max(7, n_ch - 1));
+      }
+
+      if(!kernel_cache_valid || pitch_x != cached_pitch_x || pitch_y != cached_pitch_y ||
+         n_sub != cached_n_sub || n_strip_resistive != cached_n_strip ||
+         cur_rsq != cached_rsq || cur_d1 != cached_d1 || cur_eps != cached_eps_r1 ||
+         cur_hq != cached_hq || cur_d2 != cached_d2){
         cached_kernel_x = BuildRieglerKernelTable(pitch_x, n_strip_resistive, max_dt, n_sub);
         cached_kernel_y = BuildRieglerKernelTable(pitch_y, n_strip_resistive, max_dt, n_sub);
         cached_pitch_x = pitch_x;
         cached_pitch_y = pitch_y;
         cached_n_sub = n_sub;
+        cached_n_strip = n_strip_resistive;
+        cached_rsq = cur_rsq;
+        cached_d1 = cur_d1;
+        cached_eps_r1 = cur_eps;
+        cached_hq = cur_hq;
+        cached_d2 = cur_d2;
         kernel_cache_valid = true;
       }
       const std::vector<double>& kernel_x = cached_kernel_x;

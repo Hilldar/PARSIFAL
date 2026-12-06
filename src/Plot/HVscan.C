@@ -200,9 +200,14 @@ static void Add_scan_runs(const vector<int>& runs,
       continue;
     }
     float Angle, Qind_MPV, Qread, RatioQ, Size, CCres, TPCres, T0res, Eff;
+    float Eff_TPC = -1.0f, CCres_RMS = -1.0f;
     if (!(file >> Angle >> Qind_MPV >> Qread >> RatioQ >> Size >> CCres >> TPCres >> T0res >> Eff)) {
       cout << "WARNING: malformed " << filename << ", skipping run " << i_run << endl;
       continue;
+    }
+    bool has_summary_rms = false;
+    if (file >> Eff_TPC >> CCres_RMS) {
+      has_summary_rms = (CCres_RMS > 0.0f && CCres_RMS < 1999.0f);
     }
     int n_evt = (n_evt_override > 0) ? n_evt_override : DetectEventCount(data_dir, i_run, 1000);
 
@@ -211,7 +216,14 @@ static void Add_scan_runs(const vector<int>& runs,
     double res_err = 0.05 * CCres;
     bool res_ok = (Eff > 0.0f && CCres > 0.0f && CCres < 1999.0f);
     if (use_res_rms && Eff > 0.0f) {
-      res_ok = ComputeCCResidualRMS(data_dir, i_run, res_val, res_err);
+      if (has_summary_rms) {
+        res_val = CCres_RMS;
+        const double n_eff_rms = max(static_cast<double>(Eff) * max(n_evt, 1), 1.0);
+        res_err = res_val / sqrt(2.0 * n_eff_rms);
+        res_ok = true;
+      } else {
+        res_ok = ComputeCCResidualRMS(data_dir, i_run, res_val, res_err);
+      }
     }
 
     cout << i_run << " (HV=" << fixed << setprecision(0) << hv_ref[idx] << " V)"
