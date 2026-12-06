@@ -196,8 +196,92 @@ def extract_sim_tiger_dists(runs, data_dir, angle):
         macro = f"""
 #include <TFile.h>
 #include <TTree.h>
+#include <TH1D.h>
+#include <TF1.h>
+#include <TMath.h>
+#include <algorithm>
+#include <cmath>
 #include <vector>
 #include <fstream>
+
+static int FindSmoothedPeakBin(const TH1* h) {{
+  const int nb = h->GetNbinsX();
+  if (nb <= 0) return 1;
+  int best_bin = h->GetMaximumBin();
+  double best_sum = -1.0;
+  for (int b = 1; b <= nb; ++b) {{
+    double s = 0.0;
+    const int lo = std::max(1, b - 2);
+    const int hi = std::min(nb, b + 2);
+    for (int k = lo; k <= hi; ++k) s += h->GetBinContent(k);
+    if (s > best_sum) {{ best_sum = s; best_bin = b; }}
+  }}
+  return best_bin;
+}}
+
+static void FitBoundedGaussian(TH1* h, TF1* f, double min_sigma, double max_sigma) {{
+  const double n_ent = h->GetEntries();
+  if (n_ent <= 0) {{ f->SetParameters(0.0, 0.0, max_sigma); return; }}
+  const double bin_w = h->GetBinWidth(1);
+  double probs[3] = {{0.15865, 0.50, 0.84135}};
+  double q[3] = {{0.0, 0.0, 0.0}};
+  h->GetQuantiles(3, q, probs);
+  const double median = q[1];
+  const double q_sigma = 0.5 * (q[2] - q[0]);
+  const double rms = h->GetRMS();
+  const int peak_bin = (n_ent >= 25.0) ? FindSmoothedPeakBin(h) : h->FindBin(median);
+  const double peak_x = (n_ent >= 25.0) ? h->GetBinCenter(peak_bin) : median;
+  const double peak_y = std::max(1.0, h->GetMaximum());
+  double init_sigma = (q_sigma >= min_sigma) ? q_sigma : rms;
+  if (init_sigma < min_sigma) init_sigma = min_sigma;
+  init_sigma = std::clamp(init_sigma, min_sigma, max_sigma);
+  const double x_lo = h->GetXaxis()->GetXmin();
+  const double x_hi = h->GetXaxis()->GetXmax();
+  const double mean_tol = std::max(3.0 * bin_w, 0.75 * init_sigma);
+  const double mean_lo = std::max(x_lo, peak_x - mean_tol);
+  const double mean_hi = std::min(x_hi, peak_x + mean_tol);
+  const double amp_init = std::max(1.0, n_ent * bin_w / (std::sqrt(2.0 * TMath::Pi()) * init_sigma));
+  const double amp_hi = std::max(peak_y * 5.0, amp_init * 5.0) + 1.0;
+
+  double fit_lo = x_lo, fit_hi = x_hi;
+  if (n_ent >= 25.0) {{
+    const double core_half = std::max(5.0 * bin_w, 3.0 * init_sigma);
+    fit_lo = std::max(x_lo, peak_x - core_half);
+    fit_hi = std::min(x_hi, peak_x + core_half);
+  }}
+  f->SetRange(fit_lo, fit_hi);
+  f->SetParameters(amp_init, peak_x, init_sigma);
+  f->SetParLimits(0, 0.0, amp_hi);
+  f->SetParLimits(1, mean_lo, mean_hi);
+  f->SetParLimits(2, min_sigma, max_sigma);
+  int status = h->Fit(f, "LQRBN0");
+  double fit_mean = f->GetParameter(1);
+  double fit_sigma = std::fabs(f->GetParameter(2));
+  if (status % 1000 == 0 && fit_sigma >= min_sigma && fit_sigma <= max_sigma &&
+      fit_mean >= mean_lo && fit_mean <= mean_hi) {{
+    f->SetParameter(2, fit_sigma);
+    return;
+  }}
+  f->SetRange(x_lo, x_hi);
+  f->SetParameters(amp_init, median, init_sigma);
+  f->SetParLimits(0, 0.0, amp_hi);
+  f->SetParLimits(1, std::max(x_lo, median - mean_tol), std::min(x_hi, median + mean_tol));
+  f->SetParLimits(2, min_sigma, max_sigma);
+  status = h->Fit(f, "LQBN0");
+  fit_sigma = std::fabs(f->GetParameter(2));
+  if (status % 1000 != 0 || fit_sigma < min_sigma || fit_sigma > max_sigma) {{
+    f->SetParameters(amp_init, median, init_sigma);
+  }} else {{
+    f->SetParameter(2, fit_sigma);
+  }}
+}}
+
+struct SigCand {{
+  double res_cc;
+  int size;
+  double charge;
+  std::vector<double> hit_charges;
+}};
 
 void extract_dists() {{
   const int runs[15] = {{{run_list_cpp}}};
@@ -207,14 +291,25 @@ void extract_dists() {{
     int r = runs[ir];
     TFile f(Form("{data_dir}/%d/run_angle{angle}.root", r), "READ");
     TTree *t = f.IsZombie() ? nullptr : (TTree*)f.Get("tree");
-    std::vector<double> *clQ = nullptr, *hitQ = nullptr;
-    std::vector<int> *clS = nullptr, *clType = nullptr, *hitType = nullptr;
+    double geo_pitch1 = 0.4;
+    double ionio_posI[4] = {{0}}, ionio_posF[4] = {{0}};
+    std::vector<double> *clQ = nullptr, *clPosX = nullptr, *hitQ = nullptr;
+    std::vector<int> *clID = nullptr, *clS = nullptr, *clType = nullptr;
+    std::vector<int> *hitType = nullptr, *hitClID = nullptr;
+    std::vector<bool> *clHighQ = nullptr;
     if (t) {{
+      if (t->GetBranch("geo_pitch1")) t->SetBranchAddress("geo_pitch1", &geo_pitch1);
+      t->SetBranchAddress("ionio_positionI", ionio_posI);
+      t->SetBranchAddress("ionio_positionF", ionio_posF);
+      t->SetBranchAddress("cluster1d_ID", &clID);
       t->SetBranchAddress("cluster1d_charge", &clQ);
       t->SetBranchAddress("cluster1d_size", &clS);
       t->SetBranchAddress("cluster1d_type", &clType);
+      t->SetBranchAddress("cluster1d_positionCC_X", &clPosX);
+      t->SetBranchAddress("cluster1d_high_Q", &clHighQ);
       t->SetBranchAddress("hit_charge", &hitQ);
       t->SetBranchAddress("hit_type", &hitType);
+      t->SetBranchAddress("hit_clusterID", &hitClID);
     }}
     // Binning matching experimental exp_HVscan_TIGER.pdf:
     // Cluster size: bins 1..14 (width 1)
@@ -227,37 +322,56 @@ void extract_dists() {{
     double sumS = 0, sumQ = 0, sumH = 0;
     const double h_bw = 80.0 / 26.0;
 
-    if (t) {{
+    if (t && t->GetEntries() > 0) {{
+      t->GetEntry(0);
+      const double pitch_mm = (geo_pitch1 > 0.0) ? geo_pitch1 : 0.4;
+      const double pre_win_mm = std::max(5.0, 4.0 * pitch_mm);
+      const int n_res_bins = static_cast<int>(std::llround(2.0 * pre_win_mm / 0.010));
+      TH1D h_CC_pre("h_CC_pre", "h_CC_pre", n_res_bins, -pre_win_mm, pre_win_mm);
+      h_CC_pre.SetDirectory(nullptr);
+
       Long64_t nent = t->GetEntries();
+      std::vector<SigCand> cands;
+      cands.reserve(static_cast<size_t>(nent));
+
       for (Long64_t ie = 0; ie < nent; ++ie) {{
         t->GetEntry(ie);
-        if (clQ && clS && clType) {{
-          int best = -1;
-          double bestq = -1.0;
-          for (size_t ic = 0; ic < clQ->size(); ++ic) {{
-            if ((*clType)[ic] == 1 && (*clQ)[ic] > bestq) {{
-              bestq = (*clQ)[ic];
-              best = (int)ic;
+        if (!clQ || !clS || !clType || !clPosX || !clHighQ || !clID) continue;
+        const double x_true = 0.5 * (ionio_posI[0] + ionio_posF[0]);
+        for (size_t ic = 0; ic < clQ->size(); ++ic) {{
+          if ((*clType)[ic] != 1 || (*clS)[ic] <= 0 || !(*clHighQ)[ic]) continue;
+          const double res_cc = (*clPosX)[ic] - x_true;
+          if (std::fabs(res_cc) >= pre_win_mm) continue;
+          h_CC_pre.Fill(res_cc);
+          SigCand c{{res_cc, (*clS)[ic], (*clQ)[ic], {{}}}};
+          if (hitQ && hitType && hitClID) {{
+            const int cid = (*clID)[ic];
+            for (size_t ih = 0; ih < hitQ->size(); ++ih) {{
+              if ((*hitType)[ih] == 1 && (*hitClID)[ih] == cid) {{
+                c.hit_charges.push_back((*hitQ)[ih]);
+              }}
             }}
           }}
-          if (best >= 0) {{
-            int s = (*clS)[best];
-            double q = (*clQ)[best];
-            sumS += s; nS++;
-            if (s >= 1 && s <= 14) hS[s]++;
-            sumQ += q; nQ++;
-            int bq = (int)(q / 10.0);
-            if (bq >= 0 && bq < 30) hQ[bq]++;
-          }}
+          cands.push_back(std::move(c));
         }}
-        if (hitQ && hitType) {{
-          for (size_t ih = 0; ih < hitQ->size(); ++ih) {{
-            if ((*hitType)[ih] != 1) continue;
-            double q = (*hitQ)[ih];
-            sumH += q; nH++;
-            int bh = (int)(q / h_bw);
-            if (bh >= 0 && bh < 26) hH[bh]++;
-          }}
+      }}
+
+      TF1 f_gaus("f_gaus", "gaus", -pre_win_mm, pre_win_mm);
+      FitBoundedGaussian(&h_CC_pre, &f_gaus, 0.005, 2.0);
+      const double cc_mean = f_gaus.GetParameter(1);
+      const double half_win = 5.0 * std::fabs(f_gaus.GetParameter(2));
+
+      for (const auto& c : cands) {{
+        if (std::fabs(c.res_cc - cc_mean) >= half_win) continue;
+        sumS += c.size; nS++;
+        if (c.size >= 1 && c.size <= 14) hS[c.size]++;
+        sumQ += c.charge; nQ++;
+        int bq = (int)(c.charge / 10.0);
+        if (bq >= 0 && bq < 30) hQ[bq]++;
+        for (double hq : c.hit_charges) {{
+          sumH += hq; nH++;
+          int bh = (int)(hq / h_bw);
+          if (bh >= 0 && bh < 26) hH[bh]++;
         }}
       }}
     }}

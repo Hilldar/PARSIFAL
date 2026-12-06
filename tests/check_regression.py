@@ -18,6 +18,9 @@ METRICS = [
     ("TPCres", float),
     ("T0res", float),
     ("Eff", float),
+    ("Eff_TPC", float),
+    ("CCres_RMS", float),
+    ("CCres_DG", float),
 ]
 
 
@@ -71,6 +74,17 @@ def check_sanity(case_name: str, metrics: dict) -> list[str]:
         errors.append(f"{case_name}: cluster Size < 1 ({metrics['Size']})")
     if not (0.0 <= metrics["Eff"] <= 1.0):
         errors.append(f"{case_name}: Eff out of [0,1] ({metrics['Eff']})")
+    if not (0.0 <= metrics["Eff_TPC"] <= 1.0):
+        errors.append(f"{case_name}: Eff_TPC out of [0,1] ({metrics['Eff_TPC']})")
+    if metrics["CCres_RMS"] < 0.0:
+        errors.append(f"{case_name}: CCres_RMS < 0 ({metrics['CCres_RMS']})")
+    if metrics["CCres_DG"] < 0.0:
+        errors.append(f"{case_name}: CCres_DG < 0 ({metrics['CCres_DG']})")
+    if metrics["angle"] > 0:
+        if metrics["Eff_TPC"] <= 0.0:
+            errors.append(f"{case_name}: inclined track (angle={metrics['angle']}) has Eff_TPC <= 0")
+        if metrics["TPCres"] <= 0.0:
+            errors.append(f"{case_name}: inclined track (angle={metrics['angle']}) has TPCres <= 0")
     return errors
 
 
@@ -106,15 +120,18 @@ def main() -> int:
     errors = []
 
     print(
-        f"{'Case':<10} {'Run':>4} {'QindMPV':>9} {'Qread':>9} {'RatioQ':>8} "
-        f"{'Size':>7} {'CCres':>6} {'TPCres':>7} {'T0res':>6} {'Eff':>5} {'ms/evt':>8}"
+        f"{'Case':<10} {'Run':>4} {'Ang':>3} {'QindMPV':>9} {'Qread':>8} {'RatioQ':>7} "
+        f"{'Size':>6} {'CCres':>6} {'CCrms':>6} {'CCdg':>6} {'TPCres':>7} {'T0res':>6} {'Eff':>5} {'EffTPC':>6} {'ms/evt':>7}"
     )
-    print("-" * 92)
+    print("-" * 116)
 
     for entry in args.cases:
         label, run_id, angle = entry.split(":")
         run_dir = data_dir / run_id
-        summary = parse_summary(run_dir / "summary.txt")
+        summary_path = run_dir / f"summary_angle{angle}.txt"
+        if not summary_path.is_file():
+            summary_path = run_dir / "summary.txt"
+        summary = parse_summary(summary_path)
         info = parse_info_sim(run_dir / f"info_sim_angle{angle}.txt")
 
         if int(info.get("seed", -1)) != args.seed:
@@ -133,9 +150,10 @@ def main() -> int:
 
         ms_evt = info.get("ms_per_event", "-")
         print(
-            f"{label:<10} {run_id:>4} {summary['QindMPV']:>9.4f} {summary['Qread']:>9.4f} "
-            f"{summary['RatioQ']:>8.4f} {summary['Size']:>7.4f} {summary['CCres']:>6.0f} "
-            f"{summary['TPCres']:>7.0f} {summary['T0res']:>6.1f} {summary['Eff']:>5.2f} {ms_evt:>8}"
+            f"{label:<10} {run_id:>4} {angle:>3} {summary['QindMPV']:>9.4f} {summary['Qread']:>8.4f} "
+            f"{summary['RatioQ']:>7.4f} {summary['Size']:>6.3f} {summary['CCres']:>6.0f} "
+            f"{summary['CCres_RMS']:>6.0f} {summary['CCres_DG']:>6.0f} {summary['TPCres']:>7.0f} "
+            f"{summary['T0res']:>6.1f} {summary['Eff']:>5.2f} {summary['Eff_TPC']:>6.2f} {ms_evt:>7}"
         )
 
     if errors:
@@ -179,7 +197,7 @@ def main() -> int:
             print(f"  - {m}", file=sys.stderr)
         return 1
 
-    print("\nREGRESSION CHECK PASSED (all 3 ASICs match baseline deterministically).")
+    print(f"\nREGRESSION CHECK PASSED (all {len(observed)} cases match baseline deterministically).")
     return 0
 
 

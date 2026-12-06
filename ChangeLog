@@ -1,6 +1,10 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-06] - RF / AI (Audit Phase P3: Enhanced Regression Suite & Aligned Distribution Plotting)
+- `tests/regression_test.sh`, `tests/check_regression.py`, `tests/baseline.json`: increased default `NEVENTS` from `10` to `50`, added inclined-track µTPC test case `TIGER_15:21:15` (`angle = 15 deg`, verifying `Eff_TPC > 0` and `TPCres > 0`), extended `check_regression.py` to validate all 12 `summary.txt` columns (`Eff_TPC`, `CCres_RMS`, `CCres_DG` included) with per-angle summary snapshots (`summary_angle<deg>.txt`), and verified bit-for-bit deterministic PASS across `--threads 1` and `--threads 2`.
+- `src/Plot/plot_APV_dists.py` & `src/Plot/plot_TIGER_dists.py`: aligned simulated Cluster Size, Cluster Charge, and Hit Charge extraction to `main_ana.C` signal selection (`cluster1d_type == 1 && cluster1d_size > 0 && cluster1d_high_Q`, peak-centered Poisson-likelihood Gaussian fit on `10 um/bin` `h_CC_pre`, pure `5*sigma` residual cut, and `hit_clusterID` matching so only hits belonging to selected signal clusters enter `Hit Charge`).
+
 [2026-12-06] - RF / AI (Audit Phase P1 Part 2: FastRNG, Exact Gamma Polya, Persistent FFT & C++ LM APV Time Fit)
 - `src/Common/FastRNG.h` & `src/Readout/Readout.C`: added header-only `FastRNG` (`xoshiro256++` with `SplitMix64` seeding and Marsaglia-polar Gaussian sampling, `UniformRandomBitGenerator`-compatible) replacing per-channel `TRandom3` instantiation in `Readout::Background()`.
 - `src/DetectorGain/DetectorGain.{h,C}`: replaced ROOT `TF1::GetRandom()` (100-bin tabulated CDF via global `gRandom`) with exact `std::gamma_distribution<double>(1 + theta, mean / (1 + theta))` driven by deterministic `FastRNG` (`SEED + 202`) for µ-RWELL (`theta = 0.85`) and µ-RTube (`theta = 0.5`).

@@ -10,7 +10,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${REPO_ROOT}"
 
 SEED=12345
-NEVENTS=10
+NEVENTS=50
 THREADS=2
 UPDATE_BASELINE=0
 KEEP_TMP=0
@@ -59,18 +59,19 @@ export PARSIFAL_home="${REPO_ROOT}"
 export PARSIFAL_data="${TMP_DATA}"
 export OMP_NUM_THREADS="${THREADS}"
 
-# Representative high-HV runs for APV (36), TIGER (21), and TORA (56) at angle 0
-CASES=("APV:36:0" "TIGER:21:0" "TORA:56:0")
+# Representative high-HV runs for APV (36), TIGER (21 at 0 and 15 deg uTPC), and TORA (56)
+CASES=("APV:36:0" "TIGER:21:0" "TIGER_15:21:15" "TORA:56:0")
 
 echo "Running PARSIFAL deterministic regression test (seed=${SEED}, nevents=${NEVENTS}, OMP_NUM_THREADS=${THREADS})..."
 
 for entry in "${CASES[@]}"; do
   IFS=":" read -r label run_id angle <<< "${entry}"
-  sim_log="${TMP_DATA}/sim_${label}_${run_id}.log"
-  ana_log="${TMP_DATA}/ana_${label}_${run_id}.log"
+  sim_log="${TMP_DATA}/sim_${label}_${run_id}_a${angle}.log"
+  ana_log="${TMP_DATA}/ana_${label}_${run_id}_a${angle}.log"
   echo "  -> ${label} (run ${run_id}, angle ${angle} deg)..."
   ./bin/Simulate "${run_id}" "${angle}" --seed "${SEED}" --nevents "${NEVENTS}" > "${sim_log}" 2>&1
   ./bin/Analysis "${run_id}" "${angle}" > "${ana_log}" 2>&1
+  cp "${TMP_DATA}/${run_id}/summary.txt" "${TMP_DATA}/${run_id}/summary_angle${angle}.txt"
   if grep -Eqi '(segmentation violation|\*\*\* Break \*\*\*|ERROR:)' "${sim_log}" "${ana_log}"; then
     echo "ERROR: Runtime error detected in logs for ${label} (run ${run_id}):" >&2
     grep -Eni '(segmentation violation|\*\*\* Break \*\*\*|ERROR:)' "${sim_log}" "${ana_log}" >&2

@@ -3,51 +3,80 @@
     "run_id": 36,
     "angle": 0,
     "seed": 12345,
-    "nevents": 10,
+    "nevents": 50,
     "metrics": {
       "angle": 0,
-      "QindMPV": 114.4211,
-      "Qread": 88.5866,
-      "RatioQ": 0.6862,
-      "Size": 3.7,
-      "CCres": 22.0,
-      "TPCres": 748.0,
-      "T0res": 9.9,
-      "Eff": 1.0
+      "QindMPV": 95.7649,
+      "Qread": 88.5175,
+      "RatioQ": 0.6715,
+      "Size": 3.9149,
+      "CCres": 25.0,
+      "TPCres": 782.0,
+      "T0res": 17.4,
+      "Eff": 0.94,
+      "Eff_TPC": 0.86,
+      "CCres_RMS": 34.0,
+      "CCres_DG": 34.0
     }
   },
   "TIGER": {
     "run_id": 21,
     "angle": 0,
     "seed": 12345,
-    "nevents": 10,
+    "nevents": 50,
     "metrics": {
       "angle": 0,
-      "QindMPV": 87.1312,
-      "Qread": 67.0708,
-      "RatioQ": 0.6825,
-      "Size": 2.4,
-      "CCres": 12.0,
-      "TPCres": 47.0,
-      "T0res": 6.8,
-      "Eff": 1.0
+      "QindMPV": 68.7623,
+      "Qread": 63.237,
+      "RatioQ": 0.6544,
+      "Size": 2.38,
+      "CCres": 21.0,
+      "TPCres": 72.0,
+      "T0res": 8.4,
+      "Eff": 1.0,
+      "Eff_TPC": 0.34,
+      "CCres_RMS": 24.0,
+      "CCres_DG": 25.0
+    }
+  },
+  "TIGER_15": {
+    "run_id": 21,
+    "angle": 15,
+    "seed": 12345,
+    "nevents": 50,
+    "metrics": {
+      "angle": 15,
+      "QindMPV": 71.8119,
+      "Qread": 66.9665,
+      "RatioQ": 0.6722,
+      "Size": 4.0816,
+      "CCres": 184.0,
+      "TPCres": 137.0,
+      "T0res": 13.1,
+      "Eff": 0.98,
+      "Eff_TPC": 0.94,
+      "CCres_RMS": 181.0,
+      "CCres_DG": 184.0
     }
   },
   "TORA": {
     "run_id": 56,
     "angle": 0,
     "seed": 12345,
-    "nevents": 10,
+    "nevents": 50,
     "metrics": {
       "angle": 0,
-      "QindMPV": 114.4211,
-      "Qread": 85.2122,
-      "RatioQ": 0.6669,
+      "QindMPV": 90.2987,
+      "Qread": 80.2761,
+      "RatioQ": 0.6554,
       "Size": 2.8,
-      "CCres": 15.0,
-      "TPCres": 13.0,
-      "T0res": 8.5,
-      "Eff": 1.0
+      "CCres": 24.0,
+      "TPCres": 30.0,
+      "T0res": 11.3,
+      "Eff": 1.0,
+      "Eff_TPC": 0.46,
+      "CCres_RMS": 27.0,
+      "CCres_DG": 26.0
     }
   }
 }
