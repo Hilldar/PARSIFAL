@@ -124,14 +124,14 @@ Each numeric row in `run_list.txt` specifies a **27-column** run configuration:
 ### Runtime CLI Flags & Simulation Switches
 
 - **Runtime CLI options** (`./bin/Simulate <runID> <angle> [options]`):
-  `--seed <U>`, `--nevents <N>`, `--bfield <0|1>`, `--no-noise <0|1>`, `--no-sat <0|1>`, `--no-fft <0|1>`, `--plot-hits <0|1>`, `--plot-apv-qt <0|1>`, `--tora-shaper <1|3>`, `--gaussian-noise <0|1>`, `--recalib-noise <0|1>`, `--resistive-sq <MOhm/sq>`, `--resistive-d1 <mm>`, `--resistive-eps <val>`, `--resistive-hq <mm>` (aliases `--riegler-*`), `--substrip-bins <N>`, `--ion-tail-mode <0|1>`, `--it-length <ns>`, `--it-ratio <0..1>`, `--gain-fctr <val>`, `--space-diff <val>`, `--drift-slope <ns/cm>`, `--drift-gap <mm>`, `--apv-sat <ADC>`, `--t0-tpc <ns>`.
+  `--seed <U>`, `--nevents <N>`, `--bfield <0|1>`, `--no-noise <0|1>`, `--no-sat <0|1>`, `--no-fft <0|1>`, `--plot-hits <0|1>`, `--plot-apv-qt <0|1>`, `--tora-shaper <1|3>`, `--gaussian-noise <0|1>`, `--recalib-noise <0|1>`, `--resistive-sq <MOhm/sq>`, `--resistive-d1 <mm>`, `--resistive-eps <val>`, `--resistive-hq <mm>` (aliases `--riegler-*`), `--substrip-bins <N>`, `--ion-tail-mode <0|1>`, `--it-length <ns>`, `--it-ratio <0..1>`, `--gain-fctr <val>`, `--space-diff <val>`, `--drift-slope <ns/cm>`, `--drift-gap <mm>`, `--apv-sat <ADC>`, `--t0-tpc <ns>`, `--cluster-dt <ns>`.
 - **Default switches (`src/Common/Common.h`):** stage bypass flags `NO_PrimaryIonization`, `NO_SecondaryIonization`, `NO_Gain`, `NO_Drift`, `NO_Resistive`, `NO_Readout`, `NO_Saturation`, `NO_Noise`, `NO_FFT`, `NO_Capacitive`, `NO_Hit`, `NO_Cluster`, `NO_uTPC_Correction`, `NO_Ion_Tail` (`false` = active, `true` = bypassed), resistive defaults (`Resistive_sq_MOhm = 75.0`, `Resistive_d1_mm = 0.050`, `Resistive_eps_r1 = 3.5`, `Resistive_hq_mm = 0.085`, `Resistive_SubStrip_Bins = 8`, `Ion_Tail_Mode = 1`, `Drift_Time_Slope = 100.0`), reconstruction defaults (`TPC_min_hit = 3`, `extra_gap_range = 1.5`, `T0_TPC_Override = -1.0` auto), `TORA_shaper_order = 3`, `Gaussian_Noise_APV_TIGER = false`, `Recalib_Noise = false`, `fast_simulation`, `Bfield`, `SEED`, `Print_Plot_Above_Thr` (`false` by default), `n_ns`, `n_ns_buffer`.
 
 ## Output Files (`data/<runID>/`)
 
 - `run_angle<deg>.root`: ROOT `TTree` (`tree`) with ionization, channel, hit, and 1D cluster branches.
 - `info_sim_angle<deg>.txt`: human-readable run report with start/end timestamps, simulation and total elapsed time, OpenMP threads, decoded `run_list.txt` parameters, noise-only hit rate summary, and runtime flags.
-- `summary.txt`: reconstructed analysis metrics (`Angle`, `Qind MPV`, `Qread`, `RatioQ`, `Size`, `CCres`, `TPCres`, `T0res`, `Eff`, `Eff_TPC`).
+- `summary.txt`: reconstructed analysis metrics (11 columns: `Angle`, `Qind MPV`, `Qread`, `RatioQ`, `Size`, `CCres`, `TPCres`, `T0res`, `Eff`, `Eff_TPC`, `CCres_RMS`).
 
 ## Known Limitations & Future Upgrades
 
