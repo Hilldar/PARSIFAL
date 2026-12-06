@@ -170,6 +170,12 @@ If `angle_deg` is omitted, `Simulate` launches 7 angles (`0, 5, 7, 10, 15, 20, 3
 | `--plot-hits <0\|1>` | `0` | Save individual waveform PDFs for hits above threshold (debug only; slow) |
 | `--plot-apv-qt <0\|1>` | `0` | Fill and store average APV25 waveforms `apv_Qi_0..7` in `run_angle<deg>.root` |
 | `--tora-shaper <1\|3>` | `3` | Select TORA 1st-order (`1`) or 3rd-order (`3`, default) shaper impulse response |
+| `--tora-shaper-cc <0\|1>` | `0` | Opt-in TORA 3rd-order Bessel–Thomson complex-pole shaper (1 real + 2 c.c. poles, $O(N)$ IIR, cache `order=30`) |
+| `--tora-tot-charge <0\|1>` | `0` | Opt-in TORA ballistic linear-ToT charge extraction (`0.25 fC/ns`, `5 ns` TDC step, unclipped dynamic range) |
+| `--delta-rays <0\|1>` | `0` | Opt-in delta-ray lateral range displacement (Kobetich–Katz/Sauli + Bragg profile) and Rutherford tail beyond `n = 200` |
+| `--delta-ray-max-e <N>` | `2000` | Upper electron cutoff of the extended Rutherford delta-ray tail when `--delta-rays 1` (`<= 200` disables extension) |
+| `--microwell-pitch <mm>` | `0.0` | Opt-in 2D hexagonal micro-well grid snapping on $\mu$-RWELL (`0.0` = OFF; physical value `0.140` mm) |
+| `--tiger-thr-sigma <fC>` | `0.0` | Opt-in deterministic per-channel Gaussian threshold dispersion on TIGER E/T branches (`0.0` = OFF; physical `~1.0` fC) |
 | `--gaussian-noise <0\|1>` | `0` | Enable calibrated i.i.d. Gaussian white noise on APV/TIGER (always ON for TORA) |
 | `--recalib-noise <0\|1>` | `0` | Force noise recalibration ignoring `src/Electronics/noise_calib.txt` cache |
 | `--resistive-sq <MOhm/sq>` | `run_list.txt` | Override DLC surface resistivity `Resistive_sq_MOhm` (alias `--riegler-rsq`) |

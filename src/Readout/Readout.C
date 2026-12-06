@@ -53,6 +53,41 @@ namespace PARSIFAL2{
       }
     }
 
+    // Exact O(N) IIR filter for 3rd-order Bessel-Thomson complex-pole shaper
+    // (1 real pole + 2 complex-conjugate poles), normalized to unit peak at t = tau.
+    inline void ApplyIIR_TORA_CC(const double* __restrict__ x, int total_ns, int buf_ns,
+                                 double tau, double gain, double* __restrict__ out) {
+      if (tau <= 0.0) return;
+      constexpr double a1    = 1.8890977860;
+      constexpr double b1    = 1.4959511070;
+      constexpr double w1    = 1.4271889108;
+      constexpr double norm1 = 12.1594201489;
+      constexpr double D1    = (a1 - b1) * (a1 - b1) + w1 * w1;
+      const double K  = gain * (norm1 / D1);
+      const double dw = (a1 - b1) / w1;
+      const double a  = a1 / tau;
+      const double b  = b1 / tau;
+      const double w  = w1 / tau;
+      const double ea = std::exp(-a);
+      const double eb = std::exp(-b);
+      const double cw = std::cos(w);
+      const double sw = std::sin(w);
+      double r = 0.0, uc = 0.0, us = 0.0;
+      for (int jt = 1; jt < total_ns; jt++) {
+        r = ea * r;
+        const double uc_n = eb * (uc * cw - us * sw);
+        const double us_n = eb * (uc * sw + us * cw);
+        uc = uc_n;
+        us = us_n;
+        if (jt > buf_ns) {
+          out[jt - buf_ns] += K * (r - uc + dw * us);
+        }
+        const double xt = x[jt - 1];
+        r  += xt;
+        uc += xt;
+      }
+    }
+
     inline void ApplyIIR_TigerT(const double* __restrict__ x, int total_ns, int buf_ns,
                                 double scale, double* __restrict__ out) {
       const double a1 = std::exp(-1.0 / 3.0);
@@ -260,6 +295,7 @@ namespace PARSIFAL2{
     tau_TORA       = 50.0; // ns
     thrRise_TORA   = 10;   // mV
     thrTrail_TORA  = 0;    // mV
+    tora_shaper_pos_area_ns = 0.0;
 
     IT_Lenght          = 170; // ns
     IT_amplitude       = 0.00588; // fC/ns = 1/IT_Length
@@ -377,7 +413,9 @@ namespace PARSIFAL2{
         const int total_ns = n_ns + n_ns_buffer;
         double sum_h2 = 0.0;
         for(int dt = 1; dt < total_ns; dt++){
-          const double h = (TORA_shaper_order == 3) ? TORA_shaper_3ord_unit(dt) : TORA_shaper_unit(dt);
+          const double h = TORA_Shaper_CC
+              ? TORA_shaper_cc_unit(dt)
+              : ((TORA_shaper_order == 3) ? TORA_shaper_3ord_unit(dt) : TORA_shaper_unit(dt));
           sum_h2 += h * h;
         }
         const double slope = (sum_h2 > 0.0) ? std::sqrt(sum_h2) : 1.0;
@@ -387,6 +425,44 @@ namespace PARSIFAL2{
       }
     }
   };
+
+  void Readout::Set_TIGER_thr_E(double io){
+    thrE_TIGER = io * gain_TIGER;
+    const double sigma_mV   = TIGER_Thr_Sigma_fC * gain_TIGER;
+    const double min_thr_mV = 0.1 * gain_TIGER;
+    for(size_t i = 0; i < channel.size(); i++){
+      if(sigma_mV > 0.0){
+        // Deterministic per-channel E-branch threshold dispersion (always non-zero seed)
+        const UInt_t ch_seed = (SEED ? (static_cast<UInt_t>(SEED) + 800000u) : 800000u)
+            + static_cast<UInt_t>(channel[i]->Get_Type()) * 10000u
+            + static_cast<UInt_t>(channel[i]->Get_ChannelID()) + 1u;
+        TRandom3 r_thr(ch_seed);
+        const double v = std::max(min_thr_mV, static_cast<double>(thrE_TIGER) + r_thr.Gaus(0.0, sigma_mV));
+        channel[i]->Set_V_thr_E(static_cast<float>(v));
+      } else {
+        channel[i]->Set_V_thr_E(thrE_TIGER);
+      }
+    }
+  }
+
+  void Readout::Set_TIGER_thr_T(double io){
+    thrT_TIGER = io * gain_TIGER;
+    const double sigma_mV   = TIGER_Thr_Sigma_fC * gain_TIGER;
+    const double min_thr_mV = 0.1 * gain_TIGER;
+    for(size_t i = 0; i < channel.size(); i++){
+      if(sigma_mV > 0.0){
+        // Deterministic per-channel T-branch threshold dispersion (independent of E-branch)
+        const UInt_t ch_seed = (SEED ? (static_cast<UInt_t>(SEED) + 900000u) : 900000u)
+            + static_cast<UInt_t>(channel[i]->Get_Type()) * 10000u
+            + static_cast<UInt_t>(channel[i]->Get_ChannelID()) + 1u;
+        TRandom3 r_thr(ch_seed);
+        const double v = std::max(min_thr_mV, static_cast<double>(thrT_TIGER) + r_thr.Gaus(0.0, sigma_mV));
+        channel[i]->Set_V_thr_T(static_cast<float>(v));
+      } else {
+        channel[i]->Set_V_thr_T(thrT_TIGER);
+      }
+    }
+  }
   
   void Readout::Initialize(){
     //Create the channels
@@ -754,6 +830,19 @@ namespace PARSIFAL2{
       channel.at(ich)->Set_Gain_TORA(gain_TORA);
     }
 
+    // Precompute positive-lobe unit-impulse area [ns] for ballistic linear-ToT charge reconstruction
+    tora_shaper_pos_area_ns = 0.0;
+    if(Get_Electronics() == 2 && tau_TORA > 0.0){
+      const int total_ns = n_ns + n_ns_buffer;
+      for(int dt = 1; dt < total_ns; dt++){
+        const double h = TORA_Shaper_CC
+            ? TORA_shaper_cc_unit(dt)
+            : ((TORA_shaper_order == 3) ? TORA_shaper_3ord_unit(dt) : TORA_shaper_unit(dt));
+        if(h > 0.0) tora_shaper_pos_area_ns += h;
+        else if(dt > tau_TORA) break;
+      }
+    }
+
     Finalize_Noise_Config();
   }
 
@@ -836,11 +925,13 @@ namespace PARSIFAL2{
         h_aux[dt]  = T_branch(dt) / gain_TIGER;
       }
     } else if(elec == 2){
-      order      = (TORA_shaper_order == 3) ? 3 : 1;
+      order      = TORA_Shaper_CC ? 30 : ((TORA_shaper_order == 3) ? 3 : 1);
       tau_val    = tau_TORA;
       elec_noise = e_noise_amplitude_TORA;
       for(int dt = 0; dt < total_ns; dt++){
-        h_unit[dt] = (order == 3) ? TORA_shaper_3ord_unit(dt) : TORA_shaper_unit(dt);
+        h_unit[dt] = TORA_Shaper_CC
+            ? TORA_shaper_cc_unit(dt)
+            : ((order == 3) ? TORA_shaper_3ord_unit(dt) : TORA_shaper_unit(dt));
       }
     } else {
       return;
@@ -954,6 +1045,8 @@ namespace PARSIFAL2{
           ApplyIIR_CRRC1(in, total_ns, n_ns_buffer, tau_TORA, 1.0, out_ptr);
         } else if(shaper_mode == 4){
           ApplyIIR_CRRC3(in, total_ns, n_ns_buffer, tau_TORA, 1.0, out_ptr);
+        } else if(shaper_mode == 5){
+          ApplyIIR_TORA_CC(in, total_ns, n_ns_buffer, tau_TORA, 1.0, out_ptr);
         }
         uint64_t cnt = 0;
         double mean = 0.0;
@@ -1010,7 +1103,7 @@ namespace PARSIFAL2{
         mc_white_meas   = mc_white_req * (1.0 + 0.01 * mc_rel_diff_pct);
       } else {
         from_cache = false;
-        const int main_mode = (elec == 0) ? 0 : (elec == 1) ? 1 : (order == 3 ? 4 : 3);
+        const int main_mode = (elec == 0) ? 0 : (elec == 1) ? 1 : (order == 30 ? 5 : (order == 3 ? 4 : 3));
         if(!fft_active){
           slope_used = slope_analytical;
           slope_aux  = slope_aux_analytical;
@@ -1147,7 +1240,8 @@ namespace PARSIFAL2{
       per_ch[ich].n = cnt;
       per_ch[ich].mean = mean;
       per_ch[ich].m2 = m2;
-      per_ch[ich].above_thr = (vmax > thr_main) ? 1 : 0;
+      const double ch_thr_main = (elec == 1) ? static_cast<double>(channel[ich]->Get_V_thr_E()) : thr_main;
+      per_ch[ich].above_thr = (vmax > ch_thr_main) ? 1 : 0;
 
       if(wf_aux){
         uint64_t acnt = 0;
@@ -1166,7 +1260,8 @@ namespace PARSIFAL2{
         per_ch[ich].aux_n = acnt;
         per_ch[ich].aux_mean = amean;
         per_ch[ich].aux_m2 = am2;
-        per_ch[ich].aux_above_thr = (avmax > thr_aux) ? 1 : 0;
+        const double ch_thr_aux = (elec == 1) ? static_cast<double>(channel[ich]->Get_V_thr_T()) : thr_aux;
+        per_ch[ich].aux_above_thr = (avmax > ch_thr_aux) ? 1 : 0;
       }
     }
 
@@ -1426,7 +1521,9 @@ namespace PARSIFAL2{
         ApplyIIR_TigerET(x_in, total_ns, n_ns_buffer, out_tigT, out_tigE);
       } else if(elec == 2){
         double* __restrict__ out_tora = ch->Get_Histo_int_tora()->GetArray();
-        if(TORA_shaper_order == 3){
+        if(TORA_Shaper_CC){
+          ApplyIIR_TORA_CC(x_in, total_ns, n_ns_buffer, tau_TORA, gain_TORA, out_tora);
+        } else if(TORA_shaper_order == 3){
           ApplyIIR_CRRC3(x_in, total_ns, n_ns_buffer, tau_TORA, gain_TORA, out_tora);
         } else {
           ApplyIIR_CRRC1(x_in, total_ns, n_ns_buffer, tau_TORA, gain_TORA, out_tora);
@@ -1724,11 +1821,12 @@ namespace PARSIFAL2{
   double Readout::Get_Charge_TIGER(ElectronicChannel *ch){
     Waveform *h_time = ch->Get_Histo_tiger_E();
     const int maxbin = h_time->GetNbinsX();
+    const float thr_E = ch->Get_V_thr_E();
     float time_thr = -999; // leading edge
     float time_falling = -999; // falling edge
     ch->Set_AboveThr_E(false);
     for(int i=1;i<maxbin-1;i++) {
-      if(h_time->GetBinContent(i)>thrE_TIGER) {
+      if(h_time->GetBinContent(i)>thr_E) {
         time_thr = i;
         break;
       }
@@ -1736,7 +1834,7 @@ namespace PARSIFAL2{
     if(time_thr > 0){
       for(int i = static_cast<int>(time_thr); i < maxbin; i++) {
         if(i == maxbin - 1) time_falling = 2 * maxbin;
-        if(h_time->GetBinContent(i) < thrE_TIGER) {
+        if(h_time->GetBinContent(i) < thr_E) {
           time_falling = i - 1;
           break;
         }
@@ -1766,11 +1864,12 @@ namespace PARSIFAL2{
   double Readout::Get_Time_TIGER(ElectronicChannel *ch){
     Waveform *h_time = ch->Get_Histo_tiger_T();
     const int maxbin = h_time->GetNbinsX();
+    const float thr_T = ch->Get_V_thr_T();
     int   bin_thr       = -1;   // leading edge bin (1 ns step)
     float time_falling  = -999; // falling edge
     ch->Set_AboveThr_T(false);
     for(int i=1;i<maxbin-1;i++) {
-      if(h_time->GetBinContent(i)>thrT_TIGER) {
+      if(h_time->GetBinContent(i)>thr_T) {
         bin_thr = i;
         ch->Set_AboveThr_T(true);
         break;
@@ -1779,7 +1878,7 @@ namespace PARSIFAL2{
     if(bin_thr > 0){
       for(int i = bin_thr + 1; i < maxbin; i++) {
         if(i == maxbin - 1) time_falling = 2 * maxbin;
-        if(h_time->GetBinContent(i) < thrT_TIGER) {
+        if(h_time->GetBinContent(i) < thr_T) {
           time_falling = i - 1;
           break;
         }
@@ -1802,7 +1901,7 @@ namespace PARSIFAL2{
       const double denom  = v_curr - v_prev;
       double frac = 0.0;
       if(denom > 0.0){
-        frac = (thrT_TIGER - v_prev) / denom;
+        frac = (thr_T - v_prev) / denom;
         if(frac < 0.0) frac = 0.0;
         if(frac > 1.0) frac = 1.0;
       }
@@ -1836,9 +1935,32 @@ namespace PARSIFAL2{
     ch->Set_t_thr_E(time_thr);
     ch->Set_t_rising_E(time_thr);
 
+    // Optional ballistic linear-ToT integral computed before saturation clipping
+    // so dynamic range extends above saturation_TORA without ballistic deficit.
+    double q_ballistic = -1.0;
+    const int raw_peak_bin = h_time->GetMaximumBin();
+    const double raw_peak_val = h_time->GetBinContent(raw_peak_bin);
+    if(TORA_ToT_Charge && time_thr > 0 && gain_TORA > 0 && tora_shaper_pos_area_ns > 0.0){
+      const int thr_bin = static_cast<int>(time_thr);
+      const int left_seed  = std::min(thr_bin, raw_peak_bin);
+      const int right_seed = std::max(thr_bin, raw_peak_bin);
+      const int left_lim   = std::max(1, static_cast<int>(left_seed - 3.0 * tau_TORA));
+      const int right_lim  = std::min(maxbin, static_cast<int>(right_seed + 6.0 * tau_TORA));
+      int i_start = left_seed;
+      while(i_start > left_lim && h_time->GetBinContent(i_start - 1) > 0.0) i_start--;
+      int i_end = right_seed;
+      while(i_end < right_lim && h_time->GetBinContent(i_end + 1) > 0.0) i_end++;
+      double pulse_area_mVns = 0.0;
+      for(int i = i_start; i <= i_end; i++){
+        const double v = h_time->GetBinContent(i);
+        if(v > 0.0) pulse_area_mVns += v;
+      }
+      q_ballistic = pulse_area_mVns / (static_cast<double>(gain_TORA) * tora_shaper_pos_area_ns);
+    }
+
     // Fixed per-channel TORA saturation ceiling; advance peak index to plateau end
     const float q_peak = ch->Get_Saturation_TORA();
-    int timestamp_at_peak = h_time->GetMaximumBin();
+    int timestamp_at_peak = raw_peak_bin;
     if(!NO_Saturation){
       for(int i = 1; i <= maxbin; i++) {
         if(h_time->GetBinContent(i) > q_peak) {
@@ -1867,6 +1989,21 @@ namespace PARSIFAL2{
     ch->Set_t_falling_E(time_falling);
 
     if(time_peak >= maxbin) return -1;
+
+    if(TORA_ToT_Charge){
+      // Enforce the high validation threshold on the pulse peak, then convert ballistic charge
+      // via constant-current linear ToT quantized in timestep_TORA (5 ns) TDC bins.
+      if(raw_peak_val <= thrTrail_TORA || q_ballistic <= 0.0) return -1;
+      constexpr double kToT_Slope_fC_per_ns = 0.25; // 1.25 fC per 5 ns TDC step (400 ns at 100 fC)
+      const double tot_raw_ns   = q_ballistic / kToT_Slope_fC_per_ns;
+      const double tot_quant_ns = std::max(timestep_TORA,
+                                           std::round(tot_raw_ns / timestep_TORA) * timestep_TORA);
+      const double q_tot_meas   = tot_quant_ns * kToT_Slope_fC_per_ns;
+      ch->Set_t_falling_E(time_thr + tot_quant_ns);
+      ch->Set_AboveThr_E(true);
+      ch->Set_t_Q_E(time_peak);
+      return q_tot_meas;
+    }
 
     float charge = h_time->GetBinContent(h_time->GetMaximumBin()) / gain_TORA;
     if(charge <= thrTrail_TORA / gain_TORA) return -1;

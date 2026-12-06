@@ -43,6 +43,7 @@ namespace PARSIFAL2{
     int       TotalNumberOfPrimary;
     int       TotalNumberOfSecondary;
     TRandom3  r_ion;
+    TRandom3  r_delta;
 
     //Function
     Position  Measure_PositionFinal();

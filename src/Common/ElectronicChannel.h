@@ -195,6 +195,10 @@ namespace PARSIFAL2{
     float     Get_Saturation_APV()          {return saturation_apv;};
     float     Get_Saturation_TIGER()        {return saturation_tiger;};
     float     Get_Saturation_TORA()         {return saturation_tora;};
+    float     Get_V_thr_T()           const {return V_thr_T;};
+    float     Get_V_thr_E()           const {return V_thr_E;};
+    float     Get_V_thrRise()         const {return V_thrRise;};
+    float     Get_V_thrTrail()        const {return V_thrTrail;};
     double    Get_Gain_TORA()               {return gain_TORA;};
 
     // Setters

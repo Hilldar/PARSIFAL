@@ -143,8 +143,8 @@ namespace PARSIFAL2{
     void                       Set_FastSlowRatio (double io){IT_ratio_fast_slow=io;};
     void                       Set_APV_ped       (double io){mmdaq_ped=io;};
     void                       Set_APV_thr       (double io){mmdaq_thr_factor=io;};
-    void                       Set_TIGER_thr_E   (double io){thrE_TIGER=io*gain_TIGER; for(size_t i=0;i<channel.size();i++) channel.at(i)->Set_V_thr_E(thrE_TIGER);};
-    void                       Set_TIGER_thr_T   (double io){thrT_TIGER=io*gain_TIGER; for(size_t i=0;i<channel.size();i++) channel.at(i)->Set_V_thr_T(thrT_TIGER);};
+    void                       Set_TIGER_thr_E   (double io);
+    void                       Set_TIGER_thr_T   (double io);
     void                       Set_gain_TORA     (double io){gain_TORA=io;};
     void                       Set_TORA_tau      (double io){tau_TORA=io;};
     void                       Set_TORA_thr_rise_mV (double io){thrRise_TORA=io*gain_TORA; for(size_t i=0;i<channel.size();i++) channel.at(i)->Set_V_thrRise(thrRise_TORA);};
@@ -189,6 +189,7 @@ namespace PARSIFAL2{
     float     thrTrail_TORA;
     float     gain_TORA;
     float     tau_TORA;
+    double    tora_shaper_pos_area_ns;
     NoiseReport noise_report;
      
     //ion tail signal contribution
@@ -250,6 +251,22 @@ namespace PARSIFAL2{
     double    TORA_shaper_3ord_unit(double t) const {
       if (t > 0 && tau_TORA > 0) return TMath::Power(t/tau_TORA, 3)*TMath::Exp(3*(1-t/tau_TORA));
       return 0;
+    }
+    // 3rd-order Bessel-Thomson complex-pole shaper (1 real + 2 complex-conjugate poles),
+    // scaled so the impulse peak occurs at t = tau_TORA with unit peak amplitude.
+    double    TORA_shaper_cc_unit(double t) const {
+      if (t > 0.0 && tau_TORA > 0.0) {
+        constexpr double a1    = 1.8890977860;
+        constexpr double b1    = 1.4959511070;
+        constexpr double w1    = 1.4271889108;
+        constexpr double norm1 = 12.1594201489;
+        constexpr double D1    = (a1 - b1) * (a1 - b1) + w1 * w1;
+        constexpr double K     = norm1 / D1;
+        constexpr double dw    = (a1 - b1) / w1;
+        const double u = t / tau_TORA;
+        return K * (std::exp(-a1 * u) - std::exp(-b1 * u) * (std::cos(w1 * u) - dw * std::sin(w1 * u)));
+      }
+      return 0.0;
     }
 
 

@@ -31,6 +31,12 @@ namespace PARSIFAL2{
   inline bool   NO_uTPC_Correction      = true;
   inline bool   NO_Ion_Tail             = false;
   inline int    TORA_shaper_order       = 3;     // 1 = 1st-order shaper, 3 = 3rd-order shaper (default)
+  inline bool   TORA_Shaper_CC          = false; // Opt-in 3rd-order Bessel complex-pole TORA shaper (1 real + 2 c.c. poles)
+  inline bool   TORA_ToT_Charge         = false; // Opt-in ballistic linear-ToT charge extraction for TORA (5 ns TDC step)
+  inline bool   Enable_Delta_Rays       = false; // Opt-in delta-ray lateral range + Rutherford tail (>200 e-) in Ionization
+  inline int    Delta_Ray_Max_Elec      = 2000;  // Max secondary electrons in extended Rutherford delta-ray tail (~52 keV; <=200 disables extension)
+  inline double MicroWell_Pitch_mm      = 0.0;   // Opt-in hexagonal micro-well grid pitch [mm] (0 = OFF; physical 0.140)
+  inline double TIGER_Thr_Sigma_fC      = 0.0;   // Opt-in per-channel TIGER threshold dispersion [fC] (0 = OFF; physical ~1.0)
   inline bool   Gaussian_Noise_APV_TIGER = false; // Opt-in Gaussian white noise + calibration cache for APV/TIGER (always ON for TORA)
   inline bool   Recalib_Noise           = false; // Force noise recalibration ignoring src/Electronics/noise_calib.txt cache
   inline double Resistive_sq_MOhm       = 75.0;  // DLC surface resistivity [MOhm/sq]

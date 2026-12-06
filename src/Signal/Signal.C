@@ -1,6 +1,27 @@
+#include <cmath>
 #include <omp.h>
 #include "Signal/Signal.h"
 namespace PARSIFAL2{
+  namespace {
+    // Snap (x, y) [mm] to the nearest lattice center of a 2D hexagonal micro-well foil of spacing pitch [mm].
+    inline void SnapToHexMicroWell(double& x, double& y, double pitch) {
+      constexpr double kSqrt3 = 1.7320508075688772935;
+      const double dy_row = kSqrt3 * pitch;
+      const double xa = pitch  * std::round(x / pitch);
+      const double ya = dy_row * std::round(y / dy_row);
+      const double da2 = (x - xa) * (x - xa) + (y - ya) * (y - ya);
+      const double xb = pitch  * (std::round(x / pitch  - 0.5) + 0.5);
+      const double yb = dy_row * (std::round(y / dy_row - 0.5) + 0.5);
+      const double db2 = (x - xb) * (x - xb) + (y - yb) * (y - yb);
+      if (db2 < da2) {
+        x = xb;
+        y = yb;
+      } else {
+        x = xa;
+        y = ya;
+      }
+    }
+  } // anonymous namespace
 
   Signal::Signal(int setup, int electronics, bool MagField, Geometry *geo):
     setup(setup)
@@ -75,26 +96,35 @@ namespace PARSIFAL2{
 	    // 2D capacitive charge sharing: induce simultaneously on X and Y strips
 	    const int w_y = static_cast<int>(std::llround(gain_this * (cs / (1.0 + cs))));
 	    const int w_x = gain_this - w_y;
-	    if(w_x > 0){
-	      double x = primary.at(iprimi)->Get_Position().Get_X() + drift->Get_Drift_X(z);
-	      reado->Induce_on_channel(Xview,x,time,w_x);
+	    double x = (w_x > 0 || MicroWell_Pitch_mm > 0.0)
+	                 ? (primary.at(iprimi)->Get_Position().Get_X() + drift->Get_Drift_X(z)) : 0.0;
+	    double y = (w_y > 0 || MicroWell_Pitch_mm > 0.0)
+	                 ? (primary.at(iprimi)->Get_Position().Get_Y() + drift->Get_Drift_Y(z)) : 0.0;
+	    if(MicroWell_Pitch_mm > 0.0){
+	      SnapToHexMicroWell(x, y, MicroWell_Pitch_mm);
 	    }
-	    if(w_y > 0){
-	      double y = primary.at(iprimi)->Get_Position().Get_Y() + drift->Get_Drift_Y(z);
-	      reado->Induce_on_channel(Yview,y,time,w_y);
-	    }
+	    if(w_x > 0) reado->Induce_on_channel(Xview,x,time,w_x);
+	    if(w_y > 0) reado->Induce_on_channel(Yview,y,time,w_y);
 	  }
 	  else{
 	    int view = reado->Define_View();
 	    if(view == Xview) {
 	      double x = primary.at(iprimi)->Get_Position().Get_X();
 	      x += drift->Get_Drift_X(z);
+	      if(MicroWell_Pitch_mm > 0.0){
+	        double y = primary.at(iprimi)->Get_Position().Get_Y() + drift->Get_Drift_Y(z);
+	        SnapToHexMicroWell(x, y, MicroWell_Pitch_mm);
+	      }
 	      //x += resisto->Get_Diff_X(x); //old resistive approach
 	      reado->Induce_on_channel(Xview,x,time,gain_this);
 	    }
 	    else if(view == Yview) {
 	      double y = primary.at(iprimi)->Get_Position().Get_Y();
 	      y += drift->Get_Drift_Y(z);
+	      if(MicroWell_Pitch_mm > 0.0){
+	        double x = primary.at(iprimi)->Get_Position().Get_X() + drift->Get_Drift_X(z);
+	        SnapToHexMicroWell(x, y, MicroWell_Pitch_mm);
+	      }
 	      //y += resisto->Get_Diff_Y(y); //old resistive approach
 	      reado->Induce_on_channel(Yview,y,time,gain_this);
 	    }

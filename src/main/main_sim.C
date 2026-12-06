@@ -227,7 +227,13 @@ static void Write_InfoSim(const string& info_path,
        << "uTPC Correction            : " << on_off(!NO_uTPC_Correction) << "\n"
        << "uTPC T0 Override           : " << (T0_TPC_Override >= 0.0 ? to_string(T0_TPC_Override) + " ns" : string("auto")) << "\n"
        << "Cluster Max dT Cut         : " << (Cluster_Max_dT_ns > 0.0 ? to_string(Cluster_Max_dT_ns) + " ns" : string("OFF")) << "\n"
-       << "TORA Shaper Order          : " << TORA_shaper_order << "\n"
+       << "Delta-Ray Lateral Range    : " << (Enable_Delta_Rays
+                                                 ? (string("ON (max_e = ") + to_string(Delta_Ray_Max_Elec) + ")")
+                                                 : string("OFF")) << "\n"
+       << "Micro-Well Hex Grid Pitch  : " << (MicroWell_Pitch_mm > 0.0 ? to_string(MicroWell_Pitch_mm) + " mm" : string("OFF")) << "\n"
+       << "TIGER Threshold Dispersion : " << (TIGER_Thr_Sigma_fC > 0.0 ? to_string(TIGER_Thr_Sigma_fC) + " fC" : string("OFF")) << "\n"
+       << "TORA Shaper Order          : " << (TORA_Shaper_CC ? string("3 (Bessel complex-pole)") : to_string(TORA_shaper_order)) << "\n"
+       << "TORA Charge Mode           : " << (TORA_ToT_Charge ? string("Linear ToT (0.25 fC/ns, 5 ns TDC)") : string("Peak amplitude")) << "\n"
        << "Resistive Model            : Riegler (2016) Multilayer Exact\n"
        << "Plot Hits Above Thr        : " << on_off(Print_Plot_Above_Thr) << "\n"
        << "Seed                       : " << SEED << "\n"
@@ -422,6 +428,12 @@ static void PrintUsage(const char* prog) {
        << "  --plot-hits <0|1>   Save PDF/PNG waveforms for hits above threshold\n"
        << "  --plot-apv-qt <0|1> Save APV average Q(t) histograms (apv_Qi_0..7) in ROOT output\n"
        << "  --tora-shaper <1|3>      TORA shaper order (1 or 3, default 3)\n"
+       << "  --tora-shaper-cc <0|1>   Enable TORA 3rd-order Bessel complex-pole shaper (1 real + 2 c.c., default 0)\n"
+       << "  --tora-tot-charge <0|1>  Enable TORA ballistic linear-ToT charge readout (5 ns TDC step, default 0)\n"
+       << "  --delta-rays <0|1>       Enable delta-ray lateral range + Rutherford tail (>200 e-) (default 0)\n"
+       << "  --delta-ray-max-e <N>    Max electrons in extended Rutherford delta-ray tail (default 2000; <=200 disables tail)\n"
+       << "  --microwell-pitch <mm>   Enable hexagonal micro-well grid snapping [mm] (0 = OFF; physical 0.140)\n"
+       << "  --tiger-thr-sigma <fC>   Enable per-channel TIGER threshold dispersion [fC] (0 = OFF; physical ~1.0)\n"
        << "  --gaussian-noise <0|1>   Enable calibrated Gaussian white noise on APV/TIGER (default 0; always ON for TORA)\n"
        << "  --recalib-noise <0|1>    Force noise recalibration ignoring src/Electronics/noise_calib.txt cache\n"
        << "  --resistive-sq <MOhm/sq> Override Resistive_sq_MOhm [MOhm/sq] from run_list.txt (default 75.0)\n"
@@ -477,6 +489,12 @@ int main(int argc, char* argv[]){
       else if(arg == "--plot-hits"){ if(!need_val(arg)) return 1; Print_Plot_Above_Thr = (stoi(argv[++i]) != 0); }
       else if(arg == "--plot-apv-qt"){ if(!need_val(arg)) return 1; Plot_Histo_Qt_APV = (stoi(argv[++i]) != 0); }
       else if(arg == "--tora-shaper"){ if(!need_val(arg)) return 1; TORA_shaper_order = stoi(argv[++i]); }
+      else if(arg == "--tora-shaper-cc"){ if(!need_val(arg)) return 1; TORA_Shaper_CC = (stoi(argv[++i]) != 0); }
+      else if(arg == "--tora-tot-charge"){ if(!need_val(arg)) return 1; TORA_ToT_Charge = (stoi(argv[++i]) != 0); }
+      else if(arg == "--delta-rays"){ if(!need_val(arg)) return 1; Enable_Delta_Rays = (stoi(argv[++i]) != 0); }
+      else if(arg == "--delta-ray-max-e"){ if(!need_val(arg)) return 1; Delta_Ray_Max_Elec = stoi(argv[++i]); if(Delta_Ray_Max_Elec < 4){ cerr << "ERROR: --delta-ray-max-e must be >= 4" << endl; return 1; } }
+      else if(arg == "--microwell-pitch"){ if(!need_val(arg)) return 1; MicroWell_Pitch_mm = stod(argv[++i]); if(MicroWell_Pitch_mm < 0.0){ cerr << "ERROR: --microwell-pitch must be >= 0 mm" << endl; return 1; } }
+      else if(arg == "--tiger-thr-sigma"){ if(!need_val(arg)) return 1; TIGER_Thr_Sigma_fC = stod(argv[++i]); if(TIGER_Thr_Sigma_fC < 0.0){ cerr << "ERROR: --tiger-thr-sigma must be >= 0 fC" << endl; return 1; } }
       else if(arg == "--gaussian-noise"){ if(!need_val(arg)) return 1; Gaussian_Noise_APV_TIGER = (stoi(argv[++i]) != 0); }
       else if(arg == "--recalib-noise"){ if(!need_val(arg)) return 1; Recalib_Noise = (stoi(argv[++i]) != 0); }
       else if(arg == "--resistive-sq" || arg == "--riegler-rsq"){ if(!need_val(arg)) return 1; g_override_res_sq = stod(argv[++i]); }

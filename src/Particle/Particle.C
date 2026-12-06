@@ -1,4 +1,5 @@
 #include "Particle/Particle.h"
+#include <cmath>
 using namespace std;
 namespace PARSIFAL2{
   Particle::Particle(int particleID, Position *position, double angleXZ, double angleYZ, Geometry *geo):
@@ -11,11 +12,31 @@ namespace PARSIFAL2{
   geometry(geo)
   {
     if(Get_ParticleID()==1){
-      //Valid for ArIso 90:10 at 1.5 kV/cm in 1mm of gas --> to measure by garfield++ with a proper code
+      // Ar/iC4H10 (90:10) at 1.5 kV/cm, 1 mm of gas:
+      // Monotonically decreasing cluster-size distribution from Fischle, Heintze & Schmidt
+      // (NIM A 301, 1991), weighted by primary cluster fractions (72.25% Ar, 27.75% iC4H10)
+      // with a smooth normalized power-law tail for k = 11..200.
       Set_MeanPrimary(3.60032);//(18.0016/5);
-      double const_int_prob_electron_per_cluster[200]={0.902864,0.920309,0.93045,0.936283,0.940138,0.943808,0.948277,0.954485,0.96098,0.966479,0.970936,0.974523,0.977442,0.979843,0.981959,0.983657,0.985152,0.986421,0.987404,0.988233,0.990002,0.990783,0.991482,0.992107,0.992666,0.993168,0.99362,0.994028,0.994397,0.994731,0.995036,0.995313,0.995567 ,0.9958,0.996015,0.996212,0.996395,0.996564,0.996721,0.996867,0.997003,0.99713,0.997248,0.99736,0.997464,0.997562,0.997655,0.997742,0.997825,0.997903,0.997976,0.998046,0.998113,0.998176,0.998236,0.998293,0.998348,0.9984,0.998449,0.998497,0.998542,0.998586,0.998628,0.998668,0.998706,0.998743,0.998779,0.998813,0.998846,0.998877,0.998908,0.998938,0.998966,0.998993,0.99902,0.999046,0.999071,0.999095,0.999118,0.99914,0.999162,0.999183,0.999204,0.999224,0.999243,0.999262,0.99928,0.999298,0.999315,0.999332,0.999348,0.999364,0.99938,0.999395,0.99941,0.999424,0.999438,0.999452,0.999465,0.999478};
-      // Pad the remaining CDF entries to 1.0 for ParticleID == 1
-      for(int i=100;i<200;i++) const_int_prob_electron_per_cluster[i] = 1.0;
+      const double pmf_low[10] = {
+        0.676535, 0.147225, 0.060115, 0.032225, 0.020419,
+        0.013974, 0.009584, 0.007351, 0.005545, 0.004428
+      };
+      double const_int_prob_electron_per_cluster[200];
+      double sum_low = 0.0;
+      for(int i = 0; i < 10; i++){
+        sum_low += pmf_low[i];
+        const_int_prob_electron_per_cluster[i] = sum_low;
+      }
+      const double rem_prob = 1.0 - sum_low;
+      double tail_sum = 0.0;
+      for(int k = 11; k <= 200; k++){
+        tail_sum += std::pow(10.0 / static_cast<double>(k), 2.63);
+      }
+      double acc = sum_low;
+      for(int k = 11; k <= 200; k++){
+        acc += rem_prob * std::pow(10.0 / static_cast<double>(k), 2.63) / tail_sum;
+        const_int_prob_electron_per_cluster[k - 1] = (k == 200 || acc > 1.0) ? 1.0 : acc;
+      }
       Set_ProbabilitySecondary(const_int_prob_electron_per_cluster);
     }
     else if(Get_ParticleID()==2){
