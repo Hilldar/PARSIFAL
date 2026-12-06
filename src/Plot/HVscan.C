@@ -179,7 +179,9 @@ static void Add_scan_runs(const vector<int>& runs,
                           const string& legenda, const TString& data_dir,
                           double& t0_max,
                           double min_hv_res = 0.0,
-                          bool use_res_rms = false) {
+                          bool use_res_rms = false,
+                          bool use_res_dg = false,
+                          double sigma_tel_um = 0.0) {
   cout << "---------------------" << endl;
   cout << legenda << endl;
   vector<double> v_g, v_eg, v_hv, v_ehv;
@@ -200,22 +202,38 @@ static void Add_scan_runs(const vector<int>& runs,
       continue;
     }
     float Angle, Qind_MPV, Qread, RatioQ, Size, CCres, TPCres, T0res, Eff;
-    float Eff_TPC = -1.0f, CCres_RMS = -1.0f;
+    float Eff_TPC = -1.0f, CCres_RMS = -1.0f, CCres_DG = -1.0f;
     if (!(file >> Angle >> Qind_MPV >> Qread >> RatioQ >> Size >> CCres >> TPCres >> T0res >> Eff)) {
       cout << "WARNING: malformed " << filename << ", skipping run " << i_run << endl;
       continue;
     }
     bool has_summary_rms = false;
+    bool has_summary_dg = false;
     if (file >> Eff_TPC >> CCres_RMS) {
       has_summary_rms = (CCres_RMS > 0.0f && CCres_RMS < 1999.0f);
+      if (file >> CCres_DG) {
+        has_summary_dg = (CCres_DG > 0.0f && CCres_DG < 1999.0f);
+      }
     }
     int n_evt = (n_evt_override > 0) ? n_evt_override : DetectEventCount(data_dir, i_run, 1000);
 
-    // Compute active resolution metric (Gaussian core or RMS) before printing & RMSE accumulation
+    // Compute active resolution metric (Gaussian core, double-Gaussian effective sigma, or RMS)
     double res_val = CCres;
     double res_err = 0.05 * CCres;
     bool res_ok = (Eff > 0.0f && CCres > 0.0f && CCres < 1999.0f);
-    if (use_res_rms && Eff > 0.0f) {
+    if (use_res_dg && Eff > 0.0f) {
+      if (has_summary_dg) {
+        res_val = CCres_DG;
+        const double n_eff_dg = max(static_cast<double>(Eff) * max(n_evt, 1), 1.0);
+        res_err = res_val / sqrt(2.0 * n_eff_dg);
+        res_ok = true;
+      } else if (has_summary_rms) {
+        res_val = CCres_RMS;
+        const double n_eff_rms = max(static_cast<double>(Eff) * max(n_evt, 1), 1.0);
+        res_err = res_val / sqrt(2.0 * n_eff_rms);
+        res_ok = true;
+      }
+    } else if (use_res_rms && Eff > 0.0f) {
       if (has_summary_rms) {
         res_val = CCres_RMS;
         const double n_eff_rms = max(static_cast<double>(Eff) * max(n_evt, 1), 1.0);
@@ -225,11 +243,17 @@ static void Add_scan_runs(const vector<int>& runs,
         res_ok = ComputeCCResidualRMS(data_dir, i_run, res_val, res_err);
       }
     }
+    if (res_ok && sigma_tel_um > 0.0) {
+      const double res_raw = res_val;
+      res_val = sqrt(res_raw * res_raw + sigma_tel_um * sigma_tel_um);
+      res_err = (res_val > 0.0) ? (res_err * res_raw / res_val) : res_err;
+    }
 
+    const char* res_lbl = use_res_dg ? "  R_dg=" : (use_res_rms ? "  R_rms=" : "  R=");
     cout << i_run << " (HV=" << fixed << setprecision(0) << hv_ref[idx] << " V)"
          << "  Q=" << setprecision(2) << Qread
          << "  S=" << setprecision(3) << Size
-         << (use_res_rms ? "  R_rms=" : "  R=") << setprecision(1) << (res_ok ? res_val : CCres)
+         << res_lbl << setprecision(1) << (res_ok ? res_val : CCres)
          << "  T0=" << setprecision(1) << T0res << " ns"
          << "  E=" << setprecision(3) << Eff << endl;
 
@@ -372,7 +396,9 @@ void HVscan(TString mode = "APV",
             double min_hv_res = 0.0,
             double res_ymax = 400.0,
             bool use_res_rms = false,
-            double hv_xmin = 380.0) {
+            double hv_xmin = 380.0,
+            bool use_res_dg = false,
+            double sigma_tel_um = 0.0) {
   mode.ToUpper();
   // Disable experimental data overlay automatically when no exp dataset exists (TORA)
   if (mode == "TORA") plot_exp = false;
@@ -538,7 +564,8 @@ void HVscan(TString mode = "APV",
     if (label.empty()) label = Form("Simulated %s (%s)", mode.Data(), parts[0].c_str());
     int mstyle = markers[i % n_pal];
     Add_scan_runs(runs, g_ref, hv_ref, q_exp, s_exp, e_exp, r_exp,
-                  n_ref, n_evt_err, color, mstyle, label, data_dir, t0_max, min_hv_res, use_res_rms);
+                  n_ref, n_evt_err, color, mstyle, label, data_dir, t0_max,
+                  min_hv_res, use_res_rms, use_res_dg, sigma_tel_um);
   }
 
   const bool has_t0 = (mg_QT->GetListOfGraphs() != nullptr && mg_QT->GetListOfGraphs()->GetSize() > 0);

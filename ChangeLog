@@ -1,6 +1,11 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-06] - RF / AI (Double-Gaussian CC Residual Fit, Pure 5-Sigma Cut & HVscan Telescope Quadrature)
+- `src/main/main_ana.C`: added shared-mean double-Gaussian Poisson-likelihood fit on `h_CC` (`sigma_eff = sqrt(f1*s1^2 + (1-f1)*s2^2)`) exported as backward-compatible column 12 (`CCres_DG`, in µm) of `summary.txt`, and switched the CC signal/efficiency window to the pure `5*sigma` cut (`half_win_cc = NSIGMA_SIGNAL * cc_sig_pre`, removing the `1.0 * pitch` floor).
+- `src/Plot/HVscan.C`: added optional trailing parameters `use_res_dg` (reads column 12 `CCres_DG` from `summary.txt`) and `sigma_tel_um` (adds tracking-telescope resolution in quadrature to the plotted resolution).
+- Verified 0 `-Wall` warnings, bit-for-bit regression PASS (`tests/regression_test.sh --threads 1`), and 10-point APV HV scan (`30–39`, 200 ev/run, P2-C + `30 µm` telescope): plateau `Eff = 0.96–0.98`, `R_dg+30 = 44–57 µm`, `R_RMSE = 25.4 µm`, `E_RMSE = 0.068`.
+
 [2026-12-06] - RF / AI (Audit Phase P2-C: Opt-In Literature Physics Models & ParticleID=1 CDF Fix)
 - Added 4 opt-in literature physics models (all default OFF so DRD1-validated APV/TIGER tuning and `tests/baseline.json` remain bit-for-bit invariant):
   - **Delta-ray lateral range + extended Rutherford tail (`--delta-rays <0|1>`, `--delta-ray-max-e <N>`, default `0` / `2000`):** in `src/Ionization/Ionization.{h,C}`, deposits secondary electrons for `n_elec >= 4` along a 3D isotropic practical-range track (Kobetich–Katz / Sauli $R_{\text{pr}} = 710\,(E_\delta/\text{MeV})^{1.72}/\rho$) using the analytical Bragg-curve inverse CDF $s(U) = R_{\text{pr}}[1-(1-U)^{1.72}]$, gas-gap/readout boundary absorption, and a dedicated `r_delta` RNG; extends the `n = 1..200` table continuously into a $1/n^2$ Rutherford knock-on tail up to `Delta_Ray_Max_Elec` (`~52 keV` at `2000 e-`).

@@ -266,9 +266,8 @@ void Run_i(string ifolder, int iangle, bool append = false) {
       FitBoundedGaussian(&h_CC_pre, &f_gaus_CC, cc_min_sigma, 2.0);
       const double cc_mean_pre = f_gaus_CC.GetParameter(1);
       const double cc_sig_pre = std::fabs(f_gaus_CC.GetParameter(2));
-      // Pitch-adaptive signal window: always encloses at least +/- 1.0 * pitch around peak
-      // so wide-pitch single-strip hits ([-pitch/2, +pitch/2]) are never clipped by a narrow core fit.
-      const double half_win_cc = std::max(NSIGMA_SIGNAL * cc_sig_pre, 1.0 * pitch_mm);
+      // Pure 5-sigma signal window around the pre-selected CC peak
+      const double half_win_cc = NSIGMA_SIGNAL * cc_sig_pre;
       cout << Form("Signal cut (pitch=%.2f mm): abs(res_cc - %.4f) < %.4f mm (5sig=%.4f mm)",
                    pitch_mm, cc_mean_pre, half_win_cc, NSIGMA_SIGNAL * cc_sig_pre) << endl;
 
@@ -358,7 +357,7 @@ void Run_i(string ifolder, int iangle, bool append = false) {
         FitBoundedGaussian(&h_time0, &f_gaus_time0, 0.5 * h_time0.GetBinWidth(1), 100.0);
       }
 
-      // Final CC (Gaussian core + exact unbinned RMS) and uTPC Gaussian core resolutions
+      // Final CC (Gaussian core, double-Gaussian effective sigma, and exact unbinned RMS) and uTPC Gaussian core
       FitBoundedGaussian(&h_CC, &f_gaus_CC, cc_min_sigma, 2.0);
       TF1 f_gaus_TPC("f_gaus_TPC", "gaus", -pre_win_mm, pre_win_mm);
       FitBoundedGaussian(&h_TPC, &f_gaus_TPC, cc_min_sigma, 2.0);
@@ -367,6 +366,43 @@ void Run_i(string ifolder, int iangle, bool append = false) {
       const double tpc_res_um = std::fabs(f_gaus_TPC.GetParameter(2)) * 1000.0;
       const double t0_res_ns = std::fabs(f_gaus_time0.GetParameter(2));
       const double cc_rms_um = (sig_res_cc.size() >= 2) ? (ComputeSampleStd(sig_res_cc) * 1000.0) : cc_res_um;
+
+      // Double-Gaussian fit (shared mean) on h_CC: sigma_eff = sqrt(f1*s1^2 + (1-f1)*s2^2)
+      double cc_dg_um = cc_res_um;
+      if (h_CC.GetEntries() >= 20) {
+        const double h_max = std::max(1.0, h_CC.GetMaximum());
+        const double mu_init = f_gaus_CC.GetParameter(1);
+        const double s_core_init = std::clamp(std::fabs(f_gaus_CC.GetParameter(2)), cc_min_sigma, 0.2);
+        const double s_tail_init = std::clamp(std::max(3.0 * s_core_init, 0.090), 0.040, 0.500);
+        TF1 f_dg_CC("f_dg_CC",
+                    "[0]*exp(-0.5*pow((x-[1])/[2],2)) + [3]*exp(-0.5*pow((x-[1])/[4],2))",
+                    -pre_win_mm, pre_win_mm);
+        f_dg_CC.SetParameters(0.8 * h_max, mu_init, s_core_init, 0.2 * h_max, s_tail_init);
+        f_dg_CC.SetParLimits(0, 0.0, 3.0 * h_max + 1.0);
+        f_dg_CC.SetParLimits(1, std::max(-pre_win_mm, mu_init - 0.1), std::min(pre_win_mm, mu_init + 0.1));
+        f_dg_CC.SetParLimits(2, cc_min_sigma, std::max(3.0 * s_core_init, 0.100));
+        f_dg_CC.SetParLimits(3, 0.0, 3.0 * h_max + 1.0);
+        f_dg_CC.SetParLimits(4, std::max(1.5 * s_core_init, 0.040), 2.0);
+        const int dg_status = h_CC.Fit(&f_dg_CC, "LQRN0");
+        if (dg_status % 1000 == 0) {
+          double a1 = f_dg_CC.GetParameter(0);
+          double s1 = std::fabs(f_dg_CC.GetParameter(2));
+          double a2 = f_dg_CC.GetParameter(3);
+          double s2 = std::fabs(f_dg_CC.GetParameter(4));
+          if (s1 > s2) {
+            std::swap(s1, s2);
+            std::swap(a1, a2);
+          }
+          const double area1 = a1 * s1;
+          const double area2 = a2 * s2;
+          const double area_tot = area1 + area2;
+          if (area_tot > 0.0 && std::isfinite(s1) && std::isfinite(s2)) {
+            const double f1 = area1 / area_tot;
+            const double sig_eff = std::sqrt(f1 * s1 * s1 + (1.0 - f1) * s2 * s2);
+            if (std::isfinite(sig_eff) && sig_eff > 0.0) cc_dg_um = sig_eff * 1000.0;
+          }
+        }
+      }
 
       // Hit-time boxcar fit for T0 / Tmax diagnostic calibration (detach branch addresses first)
       intree->ResetBranchAddresses();
@@ -379,11 +415,11 @@ void Run_i(string ifolder, int iangle, bool append = false) {
       const float tpc_frac = (n_sig > 0) ? static_cast<float>(n_tpc) / static_cast<float>(n_sig) : 0.0f;
       const float eff_tpc = eff * tpc_frac;
 
-      // 11-column summary format (backward-compatible with 9- and 10-column parsers):
-      // Angle  QindMPV  Qread  RatioQ  Size  CCres  TPCres  T0res  Eff  Eff_TPC  CCres_RMS
-      outfile << Form("%i \t %.4f \t %.4f \t %.4f \t %.4f \t %.0f \t \t %.0f \t \t %.1f \t \t %.2f \t %.3f \t %.0f",
+      // 12-column summary format (backward-compatible with 9-, 10-, and 11-column parsers):
+      // Angle  QindMPV  Qread  RatioQ  Size  CCres  TPCres  T0res  Eff  Eff_TPC  CCres_RMS  CCres_DG
+      outfile << Form("%i \t %.4f \t %.4f \t %.4f \t %.4f \t %.0f \t \t %.0f \t \t %.1f \t \t %.2f \t %.3f \t %.0f \t %.0f",
                       iangle, qind_mpv, mean_qread, mean_ratioq, mean_size,
-                      cc_res_um, tpc_res_um, t0_res_ns, eff, eff_tpc, cc_rms_um)
+                      cc_res_um, tpc_res_um, t0_res_ns, eff, eff_tpc, cc_rms_um, cc_dg_um)
               << endl;
     } else {
       cout << name_ang << " has no entries" << endl;

@@ -131,7 +131,7 @@ Each numeric row in `run_list.txt` specifies a **27-column** run configuration:
 
 - `run_angle<deg>.root`: ROOT `TTree` (`tree`) with ionization, channel, hit, and 1D cluster branches.
 - `info_sim_angle<deg>.txt`: human-readable run report with start/end timestamps, simulation and total elapsed time, OpenMP threads, decoded `run_list.txt` parameters, noise-only hit rate summary, and runtime flags.
-- `summary.txt`: reconstructed analysis metrics (11 columns: `Angle`, `Qind MPV`, `Qread`, `RatioQ`, `Size`, `CCres`, `TPCres`, `T0res`, `Eff`, `Eff_TPC`, `CCres_RMS`).
+- `summary.txt`: reconstructed analysis metrics (12 columns: `Angle`, `Qind MPV`, `Qread`, `RatioQ`, `Size`, `CCres`, `TPCres`, `T0res`, `Eff`, `Eff_TPC`, `CCres_RMS`, `CCres_DG`).
 
 ## Known Limitations & Future Upgrades
 
@@ -155,7 +155,7 @@ Each numeric row in `run_list.txt` specifies a **27-column** run configuration:
 - Synchronized `README.md`, `README`, `PARSIFAL_GUIDE.md`, and `ChangeLog` with the current codebase, `run_list.txt` (`282` runs), CLI flags, `TTree` branches, and plotting tool signatures.
 
 ### 2026-12-04
-- Extended `src/Plot/HVscan.C` with 4 backward-compatible optional parameters (`min_hv_res`, `res_ymax`, `use_res_rms`, `hv_xmin`) and `DetectStripPitch()` / `ComputeCCResidualRMS()` helpers for truncated CC residual-RMS mode (coarse-pitch scans) and low-HV resolution filtering.
+- Extended `src/Plot/HVscan.C` with backward-compatible optional parameters (`min_hv_res`, `res_ymax`, `use_res_rms`, `hv_xmin`, `use_res_dg`, `sigma_tel_um`) and `DetectStripPitch()` / `ComputeCCResidualRMS()` helpers for truncated CC residual-RMS mode, double-Gaussian effective resolution (`CCres_DG`), optional tracking-telescope quadrature (`sigma_tel_um`), and low-HV resolution filtering.
 
 ### 2026-12-03
 - Overhauled µTPC reconstruction (`Reconstruction.{h,C}`, `Common.h`, `Parsifal.C`, `main_sim.C`): derived µ-RWELL drift velocity from `10.0 / Get_Effective_Drift_Time_Slope()`, added per-ASIC default `T0_TPC` (`197 / 195 / 215 ns`) with `--t0-tpc <ns>` override, replaced `z(x)` `TGraphErrors::Fit` with analytical weighted least-squares `x(z) = a + b*z`, raised `TPC_min_hit = 3` and `extra_gap_range = 1.5 mm`, and scaled diagnostic plots to `gap`.
