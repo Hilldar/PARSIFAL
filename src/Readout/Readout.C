@@ -283,6 +283,8 @@ namespace PARSIFAL2{
     geometry(geo)
   {
     r = new TRandom3(SEED ? SEED + 404 : 0);
+    r_sat.Seed(SEED ? (static_cast<uint64_t>(SEED) + 707ULL)
+                    : (static_cast<uint64_t>(r->Integer(UINT32_MAX)) + 1ULL));
     sigma_noise_fC = 2.0; // 2.0 fC
     threshold_fC   = 2.0; // 2.0 fC
     mmdaq_ped      = 1.0;
@@ -1719,16 +1721,30 @@ namespace PARSIFAL2{
     for(size_t ich = 0; ich < channel.size(); ich++){
 
       if(Get_Electronics()==0){ // APV
-        // Compute channel charge and threshold condition first
-        channel.at(ich)->Set_Charge(Get_Charge_APV(channel.at(ich)));
+        // Sample flat per-channel saturation ceiling for this event (models a test-beam
+        // spot illuminating different strips across events without intra-waveform jitter)
+        const double q_sat_apv = std::max(100.0, r_sat.Gaus(saturation_APV, sigma_saturation_APV));
+        channel.at(ich)->Set_Saturation_APV(q_sat_apv);
+
+        // Evaluate threshold condition on clipped waveform amplitude and mean
+        Waveform *h_apv = channel.at(ich)->Get_Histo_apv();
+        const int maxbin_raw = h_apv->GetMaximumBin();
+        const double q_peak_raw = (maxbin_raw > 1) ? h_apv->GetBinContent(maxbin_raw) : 0.0;
+        const double q_charge_adc = (!NO_Saturation && q_peak_raw > q_sat_apv) ? q_sat_apv : q_peak_raw;
         float SumQ = 0;
-        int nbins_apv = channel.at(ich)->Get_Histo_apv()->GetNbinsX();
-        for(int ii = 1; ii <= nbins_apv; ii++) SumQ += channel.at(ich)->Get_Histo_apv()->GetBinContent(ii);
-        bool is_above = (SumQ / nbins_apv > mmdaq_thr_factor * mmdaq_ped * fC_to_ADC &&
-                         channel.at(ich)->Get_Charge() > threshold_fC);
+        const int nbins_apv = h_apv->GetNbinsX();
+        for(int ii = 1; ii <= nbins_apv; ii++) {
+          double val = h_apv->GetBinContent(ii);
+          if(!NO_Saturation && val > q_sat_apv) val = q_sat_apv;
+          SumQ += static_cast<float>(val);
+        }
+        const bool is_above = (maxbin_raw > 1 &&
+                               SumQ / nbins_apv > mmdaq_thr_factor * mmdaq_ped * fC_to_ADC &&
+                               (q_charge_adc / fC_to_ADC) > threshold_fC);
         channel.at(ich)->Set_AboveThr(is_above);
 
-        // Run expensive Fermi-Dirac time fit only on channels above threshold
+        // Run Fermi-Dirac time fit on the unclipped rising edge BEFORE saturation clipping
+        // so saturated strips keep constant-fraction timing without -15..-35 ns time-walk
         if(is_above){
           channel.at(ich)->Set_Time(Get_Time_APV(channel.at(ich)));
           channel.at(ich)->Set_dTime(Get_dTime_APV(channel.at(ich)));
@@ -1736,8 +1752,22 @@ namespace PARSIFAL2{
           channel.at(ich)->Set_Time(-1);
           channel.at(ich)->Set_dTime(-1);
         }
+        // Apply flat per-channel ADC saturation clipping and store final charge [fC]
+        channel.at(ich)->Set_Charge(Get_Charge_APV(channel.at(ich)));
       }
       if(Get_Electronics()==1){ // TIGER
+        // Sample flat per-channel saturation ceiling (and optional threshold dispersion)
+        // for this event so beam-spot strip-to-strip spread is properly represented
+        const double q_sat_tiger = std::max(50.0, r_sat.Gaus(saturation_TIGER, sigma_saturation_TIGER));
+        channel.at(ich)->Set_Saturation_TIGER(q_sat_tiger);
+        if(TIGER_Thr_Sigma_fC > 0.0){
+          const double thr_e_mV = std::max(0.1 * gain_TIGER,
+                                           thrE_TIGER + r_sat.Gaus(0.0, TIGER_Thr_Sigma_fC * gain_TIGER));
+          const double thr_t_mV = std::max(0.1 * gain_TIGER,
+                                           thrT_TIGER + r_sat.Gaus(0.0, TIGER_Thr_Sigma_fC * gain_TIGER));
+          channel.at(ich)->Set_V_thr_E(static_cast<float>(thr_e_mV));
+          channel.at(ich)->Set_V_thr_T(static_cast<float>(thr_t_mV));
+        }
         // Set channel charge and time
         channel.at(ich)->Set_Charge(Get_Charge_TIGER(channel.at(ich)));
         channel.at(ich)->Set_Time(Get_Time_TIGER(channel.at(ich)));
@@ -1748,6 +1778,8 @@ namespace PARSIFAL2{
         if(channel.at(ich)->Get_AboveThr() && (channel.at(ich)->Get_Charge()==0 || channel.at(ich)->Get_Time()==0)) cout<<"ich: "<<ich<<" Q: "<<channel.at(ich)->Get_Charge()<<" T: "<<channel.at(ich)->Get_Time()<<endl;
       }
       if(Get_Electronics()==2){ // TORA
+        const double q_sat_tora = std::max(50.0, r_sat.Gaus(saturation_TORA, sigma_saturation_TORA));
+        channel.at(ich)->Set_Saturation_TORA(q_sat_tora);
         // Set channel charge and time
         channel.at(ich)->Set_Charge(Get_Charge_TORA(channel.at(ich)));
         channel.at(ich)->Set_Time(Get_Time_TORA(channel.at(ich)));

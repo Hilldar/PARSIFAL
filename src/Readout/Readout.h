@@ -166,6 +166,7 @@ namespace PARSIFAL2{
     bool      PrintInfo;
     bool      PrintNTuple;
     TRandom3 *r;
+    FastRNG   r_sat;
     int       Setup;
     int       Electronics;
     Geometry *geometry;

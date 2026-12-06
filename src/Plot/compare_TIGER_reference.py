@@ -21,6 +21,10 @@ def main():
     ap.add_argument("--out-dir", default="pdf", help="Output directory (default: pdf)")
     ap.add_argument("--extra-scans", default="",
                     help="Optional extra semicolon-separated scans for HVscan.C (e.g. '10-24:0 STD')")
+    ap.add_argument("--res-mode", choices=["dg", "core", "rms"], default="dg",
+                    help="Resolution metric for HVscan.C: dg (double-Gaussian, default), core, or rms")
+    ap.add_argument("--sigma-tel", type=float, default=30.0,
+                    help="Tracking telescope resolution [um] added in quadrature in HVscan.C (default: 30.0)")
     ap.add_argument("--skip-hvscan", action="store_true", help="Skip running src/Plot/HVscan.C")
     args = ap.parse_args()
 
@@ -33,8 +37,11 @@ def main():
         scan_spec = f"{args.runs}:{args.label}"
         if args.extra_scans:
             scan_spec = f"{args.extra_scans};{scan_spec}"
+        use_rms = "true" if args.res_mode == "rms" else "false"
+        use_dg = "true" if args.res_mode == "dg" else "false"
         root_call = (
-            f'{hv_macro}("TIGER", "{scan_spec}", "{args.tag}", "{args.data_dir}", "{args.out_dir}")'
+            f'{hv_macro}("TIGER", "{scan_spec}", "{args.tag}", "{args.data_dir}", "{args.out_dir}", '
+            f'0, true, 0.0, 400.0, {use_rms}, 380.0, {use_dg}, {args.sigma_tel})'
         )
         subprocess.run(["root", "-l", "-b", "-q", root_call], check=True)
 

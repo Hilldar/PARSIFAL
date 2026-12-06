@@ -367,23 +367,27 @@ void Run_i(string ifolder, int iangle, bool append = false) {
       const double t0_res_ns = std::fabs(f_gaus_time0.GetParameter(2));
       const double cc_rms_um = (sig_res_cc.size() >= 2) ? (ComputeSampleStd(sig_res_cc) * 1000.0) : cc_res_um;
 
-      // Double-Gaussian fit (shared mean) on h_CC: sigma_eff = sqrt(f1*s1^2 + (1-f1)*s2^2)
+      // Double-Gaussian fit (shared mean) on pre-cut h_CC_pre within a fiducial +/-max(0.6 mm, 2*pitch)
+      // window so the tight 5-sigma core cut does not amputate the second Gaussian tail.
       double cc_dg_um = cc_res_um;
-      if (h_CC.GetEntries() >= 20) {
-        const double h_max = std::max(1.0, h_CC.GetMaximum());
+      if (h_CC_pre.GetEntries() >= 20) {
+        const double h_max = std::max(1.0, h_CC_pre.GetMaximum());
         const double mu_init = f_gaus_CC.GetParameter(1);
+        const double dg_half = std::min(pre_win_mm, std::max(0.6, 2.0 * pitch_mm));
+        const double dg_lo = std::max(-pre_win_mm, mu_init - dg_half);
+        const double dg_hi = std::min(pre_win_mm, mu_init + dg_half);
         const double s_core_init = std::clamp(std::fabs(f_gaus_CC.GetParameter(2)), cc_min_sigma, 0.2);
         const double s_tail_init = std::clamp(std::max(3.0 * s_core_init, 0.090), 0.040, 0.500);
         TF1 f_dg_CC("f_dg_CC",
                     "[0]*exp(-0.5*pow((x-[1])/[2],2)) + [3]*exp(-0.5*pow((x-[1])/[4],2))",
-                    -pre_win_mm, pre_win_mm);
+                    dg_lo, dg_hi);
         f_dg_CC.SetParameters(0.8 * h_max, mu_init, s_core_init, 0.2 * h_max, s_tail_init);
         f_dg_CC.SetParLimits(0, 0.0, 3.0 * h_max + 1.0);
-        f_dg_CC.SetParLimits(1, std::max(-pre_win_mm, mu_init - 0.1), std::min(pre_win_mm, mu_init + 0.1));
+        f_dg_CC.SetParLimits(1, std::max(dg_lo, mu_init - 0.1), std::min(dg_hi, mu_init + 0.1));
         f_dg_CC.SetParLimits(2, cc_min_sigma, std::max(3.0 * s_core_init, 0.100));
         f_dg_CC.SetParLimits(3, 0.0, 3.0 * h_max + 1.0);
-        f_dg_CC.SetParLimits(4, std::max(1.5 * s_core_init, 0.040), 2.0);
-        const int dg_status = h_CC.Fit(&f_dg_CC, "LQRN0");
+        f_dg_CC.SetParLimits(4, std::max(1.5 * s_core_init, 0.040), dg_half);
+        const int dg_status = h_CC_pre.Fit(&f_dg_CC, "LQRN0");
         if (dg_status % 1000 == 0) {
           double a1 = f_dg_CC.GetParameter(0);
           double s1 = std::fabs(f_dg_CC.GetParameter(2));

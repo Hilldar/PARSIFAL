@@ -33,10 +33,10 @@ namespace PARSIFAL2{
   inline int    TORA_shaper_order       = 3;     // 1 = 1st-order shaper, 3 = 3rd-order shaper (default)
   inline bool   TORA_Shaper_CC          = false; // Opt-in 3rd-order Bessel complex-pole TORA shaper (1 real + 2 c.c. poles)
   inline bool   TORA_ToT_Charge         = false; // Opt-in ballistic linear-ToT charge extraction for TORA (5 ns TDC step)
-  inline bool   Enable_Delta_Rays       = false; // Opt-in delta-ray lateral range + Rutherford tail (>200 e-) in Ionization
+  inline bool   Enable_Delta_Rays       = true;  // Delta-ray lateral range + Rutherford tail (>200 e-) in Ionization (default ON; --delta-rays 0 disables)
   inline int    Delta_Ray_Max_Elec      = 2000;  // Max secondary electrons in extended Rutherford delta-ray tail (~52 keV; <=200 disables extension)
-  inline double MicroWell_Pitch_mm      = 0.0;   // Opt-in hexagonal micro-well grid pitch [mm] (0 = OFF; physical 0.140)
-  inline double TIGER_Thr_Sigma_fC      = 0.0;   // Opt-in per-channel TIGER threshold dispersion [fC] (0 = OFF; physical ~1.0)
+  inline double MicroWell_Pitch_mm      = 0.140; // Hexagonal micro-well grid pitch [mm] on u-RWELL (default 0.140; --microwell-pitch 0 disables)
+  inline double TIGER_Thr_Sigma_fC      = 1.0;   // Per-channel TIGER threshold dispersion [fC] (default 1.0; --tiger-thr-sigma 0 disables)
   inline bool   Gaussian_Noise_APV_TIGER = false; // Opt-in Gaussian white noise + calibration cache for APV/TIGER (always ON for TORA)
   inline bool   Recalib_Noise           = false; // Force noise recalibration ignoring src/Electronics/noise_calib.txt cache
   inline double Resistive_sq_MOhm       = 75.0;  // DLC surface resistivity [MOhm/sq]
@@ -89,8 +89,8 @@ namespace PARSIFAL2{
   //const double thr_APV_fC   =  0.1;//3;  //fC -> DOVE VIENE USATA? DOVREBBE ESSERE MESSA NELLA RECO -> ora è usata solo nel plot Print_Time
   //const double mmdaq_thr_factor = 0.8; 
   const double fC_to_ADC = 30;
-  inline double saturation_APV = 1970; // APV25 saturation ceiling [ADC] (overridable via --apv-sat)
-  const double sigma_saturation_APV = 71;
+  inline double saturation_APV = 2020; // APV25 saturation ceiling [ADC] (~67.3 fC, overridable via --apv-sat)
+  const double sigma_saturation_APV = 90; // APV25 per-strip saturation spread [ADC] (~3.0 fC, matched to exp_HVscan_APV)
   const double e_noise_amplitude_APV = 0.5; //fC            // NB. value to be verified
   //const double ele_to_ADC = ele_to_fC * fC_to_ADC;
   //Readout - Induction TIGER
@@ -101,8 +101,8 @@ namespace PARSIFAL2{
   //const double thrE_TIGER = 5;//30; //mV
   const double gain_TIGER = 12.7; //fC/mV
   const int    integration_time_TIGER = 6;
-  const double saturation_TIGER = 612;
-  const double sigma_saturation_TIGER = 15;
+  const double saturation_TIGER = 622; // TIGER saturation ceiling [mV] (~49.0 fC, matched to exp_HVscan_TIGER)
+  const double sigma_saturation_TIGER = 25; // TIGER per-strip saturation spread [mV] (~2.0 fC, matched to exp_HVscan_TIGER)
   const bool   enable_tfine_tiger = true;
   const double e_noise_amplitude_TIGER = 0.3; //fC          // NB. value to be verified
 

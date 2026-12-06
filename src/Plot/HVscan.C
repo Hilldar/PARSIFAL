@@ -581,7 +581,21 @@ void HVscan(TString mode = "APV",
   c1->SetGridx();
   c1->SetGridy();
 
-  const char* res_ytitle = use_res_rms ? "Spatial resolution (RMS) [um]" : "Spatial resolution [um]";
+  TString res_ytitle_str = "Spatial resolution";
+  if (use_res_dg && sigma_tel_um > 0.0) {
+    res_ytitle_str = Form("Spatial resolution (DG #oplus %.0f #mum tel) [#mum]", sigma_tel_um);
+  } else if (use_res_dg) {
+    res_ytitle_str = "Spatial resolution (DG) [#mum]";
+  } else if (use_res_rms && sigma_tel_um > 0.0) {
+    res_ytitle_str = Form("Spatial resolution (RMS #oplus %.0f #mum tel) [#mum]", sigma_tel_um);
+  } else if (use_res_rms) {
+    res_ytitle_str = "Spatial resolution (RMS) [#mum]";
+  } else if (sigma_tel_um > 0.0) {
+    res_ytitle_str = Form("Spatial resolution (core #oplus %.0f #mum tel) [#mum]", sigma_tel_um);
+  } else {
+    res_ytitle_str = "Spatial resolution [#mum]";
+  }
+  const char* res_ytitle = res_ytitle_str.Data();
 
   DrawPage(c1, mg_QS,    plot_title, "Charge [fC]", "Cluster Size",                       0,   200, 0,   8,       out_pdf + "(", true);
   DrawPage(c1, mg_QE,    plot_title, "Charge [fC]", "Efficiency",                         0,   200, 0,   1.2,     out_pdf,       false);

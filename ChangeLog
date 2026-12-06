@@ -1,6 +1,13 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-06] - RF / AI (Calibration & Physics Defaults: Saturation Ensemble, APV Timing, DG+30um Plots & Standard P2-C Defaults)
+- `src/Common/Common.h`: promoted literature P2-C physics models to standard defaults (`Enable_Delta_Rays = true`, `MicroWell_Pitch_mm = 0.140`, `TIGER_Thr_Sigma_fC = 1.0`, all still overridable to `0` via CLI), and calibrated APV/TIGER saturation parameters to experimental `exp_HVscan_{APV,TIGER}.pdf` peaks (`saturation_APV = 2020 ± 90 ADC`, `saturation_TIGER = 622 ± 25 mV`).
+- `src/Readout/Readout.{h,C}`: added deterministic `FastRNG r_sat` sampling one flat saturation ceiling per channel/event (eliminating the 2-strip beam-center ensemble collapse while preserving flat-topped waveforms; applied likewise to `TIGER_Thr_Sigma_fC`), and moved `Measure_Time_APV()` before ADC saturation clipping to eliminate `-15..-35 ns` saturation time-walk at high gain (`T0res` at `660–670 V`: `17.2–18.8 ns -> 11.9–12.1 ns`).
+- `src/main/main_ana.C`: fitted `CCres_DG` (shared-mean double-Gaussian) on pre-cut `h_CC_pre` within `±max(0.6 mm, 2*pitch)` so the tight `5*sigma` core cut does not amputate the second Gaussian tail.
+- `src/Plot/compare_APV_reference.py`, `src/Plot/compare_TIGER_reference.py`, `src/Plot/HVscan.C`: enabled `--res-mode dg` (`use_res_dg=true`) and `--sigma-tel 30.0` (`sigma_tel_um=30.0`) by default in official comparison plots with explicit Y-axis labeling (`DG ⊕ 30 µm tel`).
+- Refreshed `tests/baseline.json` (`N=50`, 4 cases) and verified 0 `-Wall` warnings and bit-for-bit OpenMP determinism (`--threads 1` and `--threads 2`).
+
 [2026-12-06] - RF / AI (Audit Phase P3: Enhanced Regression Suite & Aligned Distribution Plotting)
 - `tests/regression_test.sh`, `tests/check_regression.py`, `tests/baseline.json`: increased default `NEVENTS` from `10` to `50`, added inclined-track µTPC test case `TIGER_15:21:15` (`angle = 15 deg`, verifying `Eff_TPC > 0` and `TPCres > 0`), extended `check_regression.py` to validate all 12 `summary.txt` columns (`Eff_TPC`, `CCres_RMS`, `CCres_DG` included) with per-angle summary snapshots (`summary_angle<deg>.txt`), and verified bit-for-bit deterministic PASS across `--threads 1` and `--threads 2`.
 - `src/Plot/plot_APV_dists.py` & `src/Plot/plot_TIGER_dists.py`: aligned simulated Cluster Size, Cluster Charge, and Hit Charge extraction to `main_ana.C` signal selection (`cluster1d_type == 1 && cluster1d_size > 0 && cluster1d_high_Q`, peak-centered Poisson-likelihood Gaussian fit on `10 um/bin` `h_CC_pre`, pure `5*sigma` residual cut, and `hit_clusterID` matching so only hits belonging to selected signal clusters enter `Hit Charge`).

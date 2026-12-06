@@ -6,17 +6,17 @@
     "nevents": 50,
     "metrics": {
       "angle": 0,
-      "QindMPV": 95.7649,
-      "Qread": 88.5175,
-      "RatioQ": 0.6715,
-      "Size": 3.9149,
-      "CCres": 25.0,
-      "TPCres": 782.0,
-      "T0res": 17.4,
-      "Eff": 0.94,
-      "Eff_TPC": 0.86,
-      "CCres_RMS": 34.0,
-      "CCres_DG": 34.0
+      "QindMPV": 92.7008,
+      "Qread": 87.552,
+      "RatioQ": 0.6787,
+      "Size": 3.7959,
+      "CCres": 29.0,
+      "TPCres": 1227.0,
+      "T0res": 18.6,
+      "Eff": 0.98,
+      "Eff_TPC": 0.94,
+      "CCres_RMS": 36.0,
+      "CCres_DG": 44.0
     }
   },
   "TIGER": {
@@ -26,17 +26,17 @@
     "nevents": 50,
     "metrics": {
       "angle": 0,
-      "QindMPV": 68.7623,
-      "Qread": 63.237,
-      "RatioQ": 0.6544,
-      "Size": 2.38,
-      "CCres": 21.0,
-      "TPCres": 72.0,
-      "T0res": 8.4,
-      "Eff": 1.0,
-      "Eff_TPC": 0.34,
+      "QindMPV": 70.5913,
+      "Qread": 64.1595,
+      "RatioQ": 0.6527,
+      "Size": 2.2857,
+      "CCres": 23.0,
+      "TPCres": 149.0,
+      "T0res": 10.1,
+      "Eff": 0.98,
+      "Eff_TPC": 0.28,
       "CCres_RMS": 24.0,
-      "CCres_DG": 25.0
+      "CCres_DG": 33.0
     }
   },
   "TIGER_15": {
@@ -46,17 +46,17 @@
     "nevents": 50,
     "metrics": {
       "angle": 15,
-      "QindMPV": 71.8119,
-      "Qread": 66.9665,
-      "RatioQ": 0.6722,
-      "Size": 4.0816,
-      "CCres": 184.0,
-      "TPCres": 137.0,
-      "T0res": 13.1,
-      "Eff": 0.98,
-      "Eff_TPC": 0.94,
-      "CCres_RMS": 181.0,
-      "CCres_DG": 184.0
+      "QindMPV": 71.1721,
+      "Qread": 67.3355,
+      "RatioQ": 0.6475,
+      "Size": 4.04,
+      "CCres": 190.0,
+      "TPCres": 171.0,
+      "T0res": 24.9,
+      "Eff": 1.0,
+      "Eff_TPC": 0.96,
+      "CCres_RMS": 190.0,
+      "CCres_DG": 190.0
     }
   },
   "TORA": {
@@ -66,17 +66,17 @@
     "nevents": 50,
     "metrics": {
       "angle": 0,
-      "QindMPV": 90.2987,
-      "Qread": 80.2761,
-      "RatioQ": 0.6554,
-      "Size": 2.8,
+      "QindMPV": 92.7008,
+      "Qread": 83.7838,
+      "RatioQ": 0.6734,
+      "Size": 2.898,
       "CCres": 24.0,
-      "TPCres": 30.0,
-      "T0res": 11.3,
-      "Eff": 1.0,
-      "Eff_TPC": 0.46,
+      "TPCres": 34.0,
+      "T0res": 11.2,
+      "Eff": 0.98,
+      "Eff_TPC": 0.5,
       "CCres_RMS": 27.0,
-      "CCres_DG": 26.0
+      "CCres_DG": 36.0
     }
   }
 }

@@ -21,6 +21,10 @@ def main():
     ap.add_argument("--angle", type=int, default=0, help="Angle suffix (default: 0)")
     ap.add_argument("--out-dir", default="pdf", help="Output directory (default: pdf)")
     ap.add_argument("--shift", type=int, default=None, help="Optional fixed integer 25-ns bin shift for Q(t)")
+    ap.add_argument("--res-mode", choices=["dg", "core", "rms"], default="dg",
+                    help="Resolution metric for HVscan.C: dg (double-Gaussian, default), core, or rms")
+    ap.add_argument("--sigma-tel", type=float, default=30.0,
+                    help="Tracking telescope resolution [um] added in quadrature in HVscan.C (default: 30.0)")
     ap.add_argument("--skip-hvscan", action="store_true", help="Skip running src/Plot/HVscan.C")
     args = ap.parse_args()
 
@@ -31,8 +35,11 @@ def main():
     if not args.skip_hvscan:
         hv_macro = os.path.join(script_dir, "HVscan.C")
         scan_spec = f"{args.runs}:{args.label}"
+        use_rms = "true" if args.res_mode == "rms" else "false"
+        use_dg = "true" if args.res_mode == "dg" else "false"
         root_call = (
-            f'{hv_macro}("APV", "{scan_spec}", "{args.tag}", "{args.data_dir}", "{args.out_dir}")'
+            f'{hv_macro}("APV", "{scan_spec}", "{args.tag}", "{args.data_dir}", "{args.out_dir}", '
+            f'0, true, 0.0, 400.0, {use_rms}, 380.0, {use_dg}, {args.sigma_tel})'
         )
         subprocess.run(["root", "-l", "-b", "-q", root_call], check=True)
 
