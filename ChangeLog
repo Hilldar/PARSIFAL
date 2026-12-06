@@ -1,6 +1,13 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-06] - RF / AI (Audit Phase P1 Part 2: FastRNG, Exact Gamma Polya, Persistent FFT & C++ LM APV Time Fit)
+- `src/Common/FastRNG.h` & `src/Readout/Readout.C`: added header-only `FastRNG` (`xoshiro256++` with `SplitMix64` seeding and Marsaglia-polar Gaussian sampling, `UniformRandomBitGenerator`-compatible) replacing per-channel `TRandom3` instantiation in `Readout::Background()`.
+- `src/DetectorGain/DetectorGain.{h,C}`: replaced ROOT `TF1::GetRandom()` (100-bin tabulated CDF via global `gRandom`) with exact `std::gamma_distribution<double>(1 + theta, mean / (1 + theta))` driven by deterministic `FastRNG` (`SEED + 202`) for µ-RWELL (`theta = 0.85`) and µ-RTube (`theta = 0.5`).
+- `src/Readout/Readout.{h,C}` (`Filtering`): cached persistent `TVirtualFFT` plans and scratch buffers across events (released in `~Readout()`) and added exact direct-copy bypass when the passband covers `[0, 500 MHz]` (Nyquist).
+- `src/Readout/Readout.C` (`Measure_Time_APV`): replaced ROOT `TH1::Fit` / Minuit2 with a thread-safe bounded 4-parameter C++ Levenberg-Marquardt fitter using analytic Jacobian and `(J^T J)^{-1}` covariance (improving APV `T0res` from `44.0` to `9.9 ns`).
+- Refreshed `tests/baseline.json` and verified 0 `-Wall` warnings, bit-for-bit OpenMP determinism (`--threads 1` and `--threads 2`), and 4-thread speedups on 100 events: APV `1.51x` (`2.38 -> 1.58 s`), TIGER `1.72x` (`2.81 -> 1.63 s`), TORA `1.98x` (`1.84 -> 0.93 s`).
+
 [2026-12-06] - RF / AI (Double-Gaussian CC Residual Fit, Pure 5-Sigma Cut & HVscan Telescope Quadrature)
 - `src/main/main_ana.C`: added shared-mean double-Gaussian Poisson-likelihood fit on `h_CC` (`sigma_eff = sqrt(f1*s1^2 + (1-f1)*s2^2)`) exported as backward-compatible column 12 (`CCres_DG`, in µm) of `summary.txt`, and switched the CC signal/efficiency window to the pure `5*sigma` cut (`half_win_cc = NSIGMA_SIGNAL * cc_sig_pre`, removing the `1.0 * pitch` floor).
 - `src/Plot/HVscan.C`: added optional trailing parameters `use_res_dg` (reads column 12 `CCres_DG` from `summary.txt`) and `sigma_tel_um` (adds tracking-telescope resolution in quadrature to the plotted resolution).

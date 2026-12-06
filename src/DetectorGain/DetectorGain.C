@@ -8,6 +8,7 @@ namespace PARSIFAL2{
   {
     tuning_factor_gain[0] = {1};
     r = new TRandom3(SEED ? SEED + 202 : 0);
+    rng_gain.Seed(SEED ? static_cast<uint64_t>(SEED) + 202ULL : static_cast<uint64_t>(r->Integer(UINT32_MAX)));
     mean_detector_gain = 8000;
     //triple-GEM
     if(Get_Setup()==0){
@@ -23,21 +24,23 @@ namespace PARSIFAL2{
       h_gain_eff = (TH1F*) file_gain_eff->Get("h_gain_eff_0_825");
       use_function_gain=false;
     }
-    //µRWELL
+    //µRWELL: exact Polya(mean, theta=0.85) via Gamma(alpha=1+theta, beta=mean/alpha)
     else if(Get_Setup()==1){
-      max_gain = 10*mean_detector_gain;
-      collection_efficiency_stage1=0.888;
-      f_gain_eff = new TF1("gain_rwell","([2]/[0]) * (pow(1 + [1],1 + [1]) / TMath::Gamma(1 + [1])) * pow((x/[0]),[1]) * exp(-(1 + [1]) * x / [0])", 0, max_gain);
-      f_gain_eff->SetParameters(mean_detector_gain,0.85,1);
-      use_function_gain=true;
+      max_gain = static_cast<int>(10.0 * mean_detector_gain);
+      collection_efficiency_stage1 = 0.888;
+      polya_theta = 0.85;
+      const double alpha = 1.0 + polya_theta;
+      gamma_dist = std::gamma_distribution<double>(alpha, mean_detector_gain / alpha);
+      use_function_gain = true;
     }
-    //µRTube
+    //µRTube: exact Polya(5000, theta=0.5) via Gamma(alpha=1.5, beta=5000/1.5)
     else if(Get_Setup()==2){
       max_gain = 150000;
-      collection_efficiency_stage1=0.888;
-      f_gain_eff = new TF1("gain_rwell","([2]/[0]) * (pow(1 + [1],1 + [1]) / TMath::Gamma(1 + [1])) * pow((x/[0]),[1]) * exp(-(1 + [1]) * x / [0])", 0, max_gain);
-      f_gain_eff->SetParameters(5000,0.5,1);
-      use_function_gain=true;
+      collection_efficiency_stage1 = 0.888;
+      polya_theta = 0.5;
+      const double alpha = 1.0 + polya_theta;
+      gamma_dist = std::gamma_distribution<double>(alpha, 5000.0 / alpha);
+      use_function_gain = true;
     }
     else{
       cout<<"<>-<>  <>-<>  <>-<>  <>-<>  <>-<>"<<endl;
@@ -72,15 +75,19 @@ namespace PARSIFAL2{
     if      (NO_Gain) return 1;
     else if(Fix_Gain) return FIX_GAIN*Get_TuningFactor();
     //check if the electron reaches the first multiplication stage
-    if(r->Rndm()>collection_efficiency_stage1){
+    if(rng_gain.Uniform() > collection_efficiency_stage1){
       return 0;
     }
     else{
-      // Use no-argument GetRandom() so ROOT caches the TF1 CDF instead of rebuilding it on every call
       int tot_gain;
-      if(use_function_gain) tot_gain = f_gain_eff->GetRandom();
-      else                  tot_gain = h_gain_eff->GetRandom();
-      tot_gain = (int) (tot_gain*Get_TuningFactor());
+      if(use_function_gain) {
+        double g = gamma_dist(rng_gain);
+        if(g > static_cast<double>(max_gain)) g = static_cast<double>(max_gain);
+        tot_gain = static_cast<int>(g);
+      } else {
+        tot_gain = static_cast<int>(h_gain_eff->GetRandom());
+      }
+      tot_gain = static_cast<int>(tot_gain * Get_TuningFactor());
       return tot_gain;
     }
   }

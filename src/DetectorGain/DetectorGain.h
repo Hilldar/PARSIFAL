@@ -1,8 +1,10 @@
 #ifndef DetectorGain_h
 #define DetectorGain_h
 #include "Common/Common.h"
+#include "Common/FastRNG.h"
 #include "Common/Position.h"
 #include "Common/Secondary.h"
+#include <random>
 using namespace std;
 namespace PARSIFAL2{
 	class DetectorGain{
@@ -12,8 +14,7 @@ namespace PARSIFAL2{
 	  //Destructor
 	  ~DetectorGain() {
 	    delete r;
-	    if(use_function_gain) delete f_gain_eff;
-	    else  delete file_gain_eff;
+	    if(!use_function_gain) delete file_gain_eff;
 	  };
 	  //Function
 	  bool               Get_PrintInfo       () {return PrintInfo;};
@@ -21,12 +22,22 @@ namespace PARSIFAL2{
 	  vector<Secondary*> Gain                (vector<Secondary*>);
 	  int                Get_Gain            ();
 	  void               Set_TuningFactor    (double io) {tuning_factor_gain[0]=io;};
-	  void               Set_MeanDetectorGain(double io) {mean_detector_gain=io; max_gain=10*mean_detector_gain; if(use_function_gain && f_gain_eff){ f_gain_eff->SetRange(0, max_gain); f_gain_eff->SetParameters(io,0.85,1); }};
+	  void               Set_MeanDetectorGain(double io) {
+	    mean_detector_gain = io;
+	    max_gain = static_cast<int>(10.0 * mean_detector_gain);
+	    if (use_function_gain) {
+	      const double alpha = 1.0 + polya_theta;
+	      gamma_dist = std::gamma_distribution<double>(alpha, mean_detector_gain / alpha);
+	    }
+	  };
 	  int                Get_Total_Electron_Gained()   {return tot_ele_gained;};
 	private:
 	  // Const
 	  double tuning_factor_gain[1];
 	  TRandom3 *r;
+	  FastRNG rng_gain;
+	  std::gamma_distribution<double> gamma_dist;
+	  double polya_theta = 0.85;
 	  //Variable
 	  bool   PrintInfo;
 	  bool   PrintNTuple;

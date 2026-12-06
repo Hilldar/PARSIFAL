@@ -1,6 +1,7 @@
 #ifndef Readout_h
 #define Readout_h
 #include "Common/Common.h"
+#include "Common/FastRNG.h"
 #include "Geometry/Geometry.h"
 #include "Common/Position.h"
 #include "Common/Secondary.h"
@@ -269,6 +270,15 @@ namespace PARSIFAL2{
       return 0.0;
     }
 
+
+    // Persistent FFT plans and scratch buffers for Readout::Filtering()
+    TVirtualFFT* fft_r2c_plan = nullptr;
+    TVirtualFFT* fft_c2r_plan = nullptr;
+    int fft_plan_nbin = 0;
+    std::vector<double> fft_in_buf;
+    std::vector<double> fft_re_buf;
+    std::vector<double> fft_im_buf;
+    std::vector<double> fft_out_buf;
 
     //Variable capacitive effect
     TF1* cap_probability_1;

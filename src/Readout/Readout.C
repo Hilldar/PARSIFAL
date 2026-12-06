@@ -317,6 +317,8 @@ namespace PARSIFAL2{
 
   Readout::~Readout(){
     delete r;
+    delete fft_r2c_plan;
+    delete fft_c2r_plan;
     for(auto* ch : channel) delete ch;
     channel.clear();
     if(Get_Electronics()==0){
@@ -1411,7 +1413,7 @@ namespace PARSIFAL2{
 
     #pragma omp parallel for
     for(size_t ich = 0; ich < n_ch; ich++){
-      TRandom3 r_local(seeds[ich]);
+      FastRNG r_local(seeds[ich]);
       double* __restrict__ buf = channel[ich]->Get_Histo_cur_buffer()->GetArray();
       if(Use_Gaussian_Noise()){
         // True i.i.d. Gaussian white noise per 1 ns bin (always ON for TORA; opt-in via --gaussian-noise 1 for APV/TIGER)
@@ -1649,58 +1651,68 @@ namespace PARSIFAL2{
 
   void Readout::Filtering(){
     if(channel.empty()) return;
-    double freq_cut_min = FFT_fmin; // Hz
-    double freq_cut_max = FFT_fmax; // Hz
-    if(NO_FFT || (FFT_fmin==0 && FFT_fmax==0)){
+    const double fs_hz = 1e9;
+    const double nyquist_hz = 0.5 * fs_hz;
+    const double freq_cut_min = FFT_fmin; // Hz
+    const double freq_cut_max = FFT_fmax; // Hz
+    // Bypass FFT when disabled or when the passband covers the entire [0, Nyquist] range
+    const bool bypass_fft = NO_FFT ||
+                            (freq_cut_min <= 0.0 && (freq_cut_max <= 0.0 || freq_cut_max >= nyquist_hz));
+    if(bypass_fft){
       for(size_t ich = 0; ich < channel.size(); ich++){
-        int nbins = channel.at(ich)->Get_Histo_cur_buffer()->GetNbinsX();
-        for(int ii = 1; ii <= nbins; ii++){
-          channel.at(ich)->Get_Histo_cur_buffer_FFT()->SetBinContent(
-              ii, channel.at(ich)->Get_Histo_cur_buffer()->GetBinContent(ii));
-        }
+        const Waveform* h_in  = channel[ich]->Get_Histo_cur_buffer();
+        Waveform*       h_out = channel[ich]->Get_Histo_cur_buffer_FFT();
+        const int nbins = h_in->GetNbinsX();
+        const double* __restrict__ src = h_in->GetArray();
+        double*       __restrict__ dst = h_out->GetArray();
+        std::copy(src + 1, src + nbins + 1, dst + 1);
       }
       return;
     }
-    // Reuse FFT plans across all channels and release them on exit
-    int nbin_histo_cur = channel.at(0)->Get_Histo_cur_buffer()->GetNbinsX();
-    TVirtualFFT *fft_r2c = TVirtualFFT::FFT(1, &nbin_histo_cur, "R2C EX");
-    TVirtualFFT *fft_c2r = TVirtualFFT::FFT(1, &nbin_histo_cur, "C2R EX");
-    int n_freq_bins = (nbin_histo_cur / 2) + 1;
-    std::vector<double> v_histo_cur(nbin_histo_cur);
-    std::vector<double> re_out(n_freq_bins);
-    std::vector<double> im_out(n_freq_bins);
-    std::vector<double> wf_filtered_raw(nbin_histo_cur);
+    // Lazily allocate and reuse persistent FFT plans across all events and channels
+    int nbin_histo_cur = channel[0]->Get_Histo_cur_buffer()->GetNbinsX();
+    const int n_freq_bins = (nbin_histo_cur / 2) + 1;
+    if(!fft_r2c_plan || !fft_c2r_plan || fft_plan_nbin != nbin_histo_cur){
+      delete fft_r2c_plan;
+      delete fft_c2r_plan;
+      fft_r2c_plan = TVirtualFFT::FFT(1, &nbin_histo_cur, "R2C EX");
+      fft_c2r_plan = TVirtualFFT::FFT(1, &nbin_histo_cur, "C2R EX");
+      fft_plan_nbin = nbin_histo_cur;
+      fft_in_buf.resize(nbin_histo_cur);
+      fft_re_buf.resize(n_freq_bins);
+      fft_im_buf.resize(n_freq_bins);
+      fft_out_buf.resize(nbin_histo_cur);
+    }
 
+    const double df_hz = fs_hz / static_cast<double>(nbin_histo_cur);
+    const double inv_n = 1.0 / static_cast<double>(nbin_histo_cur);
     for(size_t ich = 0; ich < channel.size(); ich++){
-      Waveform* h_in  = channel.at(ich)->Get_Histo_cur_buffer();
-      Waveform* h_out = channel.at(ich)->Get_Histo_cur_buffer_FFT();
-      for(int ii = 0; ii < nbin_histo_cur; ii++){
-        v_histo_cur[ii] = h_in->GetBinContent(ii + 1);
-      }
+      const Waveform* h_in  = channel[ich]->Get_Histo_cur_buffer();
+      Waveform*       h_out = channel[ich]->Get_Histo_cur_buffer_FFT();
+      const double* __restrict__ src = h_in->GetArray();
+      double*       __restrict__ dst = h_out->GetArray();
+      std::copy(src + 1, src + nbin_histo_cur + 1, fft_in_buf.data());
       // Forward FFT
-      fft_r2c->SetPoints(v_histo_cur.data());
-      fft_r2c->Transform();
-      fft_r2c->GetPointsComplex(re_out.data(), im_out.data());
+      fft_r2c_plan->SetPoints(fft_in_buf.data());
+      fft_r2c_plan->Transform();
+      fft_r2c_plan->GetPointsComplex(fft_re_buf.data(), fft_im_buf.data());
       // Frequency-domain bandpass filter
-      const double fs_hz = 1e9;
       for (int k = 0; k < n_freq_bins; k++) {
-        double current_freq_hz = (double)k * fs_hz / nbin_histo_cur;
+        const double current_freq_hz = static_cast<double>(k) * df_hz;
         if (current_freq_hz < freq_cut_min ||   // High-pass
             current_freq_hz > freq_cut_max ) {  // Low-pass
-          re_out[k] = 0.0;
-          im_out[k] = 0.0;
+          fft_re_buf[k] = 0.0;
+          fft_im_buf[k] = 0.0;
         }
       }
       // Inverse FFT and ROOT 1/N normalization
-      fft_c2r->SetPointsComplex(re_out.data(), im_out.data());
-      fft_c2r->Transform();
-      fft_c2r->GetPoints(wf_filtered_raw.data());
+      fft_c2r_plan->SetPointsComplex(fft_re_buf.data(), fft_im_buf.data());
+      fft_c2r_plan->Transform();
+      fft_c2r_plan->GetPoints(fft_out_buf.data());
       for(int ii = 0; ii < nbin_histo_cur; ii++){
-        h_out->SetBinContent(ii + 1, wf_filtered_raw[ii] / nbin_histo_cur);
+        dst[ii + 1] = fft_out_buf[ii] * inv_n;
       }
     }
-    delete fft_r2c;
-    delete fft_c2r;
   }
 
   void Readout::Extract_Charge_Time(){
@@ -1797,23 +1809,143 @@ namespace PARSIFAL2{
     const double low_p2   = std::max(0.0, (minbin - 1.0) * timestep_APV);
     const double up_p2    = maxbin * timestep_APV;
 
-    // Fit Fermi-Dirac rising edge up to the peak bin (avoiding the falling edge)
+    // Fit Fermi-Dirac rising edge up to the peak bin using fast bounded Levenberg-Marquardt
     const double minFD = std::max(0.0, (minbin - 20.0) * timestep_APV);
     const double maxFD = (maxbin + 0.5) * timestep_APV;
-    TH1D h_fit = h_time->ToTH1D("h_apv_fit", "h_apv_fit");
-    TF1 f_FD("f_FD", "[0] + [1]/(1+TMath::Exp(-(x - [2])/[3]))", minFD, maxFD);
-    f_FD.SetParameters(0.0, QMaxHisto, start_p2, 0.5 * timestep_APV);
-    f_FD.SetParLimits(0, -0.1, 0.1);
-    f_FD.SetParLimits(1, 0.7 * QMaxHisto, 1.1 * QMaxHisto);
-    f_FD.SetParLimits(2, low_p2, up_p2);
-    f_FD.SetParLimits(3, 0.1 * timestep_APV, 0.9 * timestep_APV);
-    if(QMaxHisto > 0){
-      h_fit.Fit(&f_FD, "QWRBN0");
+    const int nbins = h_time->GetNbinsX();
+    const double* __restrict__ y_arr = h_time->GetArray();
+
+    int i_first = 1;
+    while (i_first <= nbins && (i_first - 0.5) * timestep_APV < minFD) ++i_first;
+    int i_last = nbins;
+    while (i_last >= 1 && (i_last - 0.5) * timestep_APV > maxFD) --i_last;
+    const int npts = i_last - i_first + 1;
+    if (npts < 2 || QMaxHisto <= 0.0) {
+      Set_Time(start_p2);
+      Set_dTime(0.5 * timestep_APV);
+      return;
     }
+
+    double p[4]  = {0.0, QMaxHisto, start_p2, 0.5 * timestep_APV};
+    const double lo[4] = {-0.1, 0.7 * QMaxHisto, low_p2, 0.1 * timestep_APV};
+    const double hi[4] = { 0.1, 1.1 * QMaxHisto, up_p2,  0.9 * timestep_APV};
+
+    auto eval_chi2 = [&](const double par[4]) -> double {
+      double chi2 = 0.0;
+      const double inv_p3 = 1.0 / par[3];
+      for (int ib = i_first; ib <= i_last; ++ib) {
+        const double x = (ib - 0.5) * timestep_APV;
+        const double z = std::max(-60.0, std::min(60.0, -(x - par[2]) * inv_p3));
+        const double sig = 1.0 / (1.0 + std::exp(z));
+        const double res = y_arr[ib] - (par[0] + par[1] * sig);
+        chi2 += res * res;
+      }
+      return chi2;
+    };
+
+    // Solve 4x4 linear system A * x = b via Gaussian elimination with partial pivoting
+    auto solve4x4 = [](double A[4][4], double b[4], double x[4]) -> bool {
+      for (int col = 0; col < 4; ++col) {
+        int piv = col;
+        double max_v = std::abs(A[col][col]);
+        for (int row = col + 1; row < 4; ++row) {
+          const double v = std::abs(A[row][col]);
+          if (v > max_v) { max_v = v; piv = row; }
+        }
+        if (max_v < 1e-18) return false;
+        if (piv != col) {
+          for (int k = col; k < 4; ++k) std::swap(A[col][k], A[piv][k]);
+          std::swap(b[col], b[piv]);
+        }
+        const double inv_diag = 1.0 / A[col][col];
+        for (int row = col + 1; row < 4; ++row) {
+          const double f = A[row][col] * inv_diag;
+          for (int k = col + 1; k < 4; ++k) A[row][k] -= f * A[col][k];
+          b[row] -= f * b[col];
+        }
+      }
+      for (int row = 3; row >= 0; --row) {
+        double sum = b[row];
+        for (int k = row + 1; k < 4; ++k) sum -= A[row][k] * x[k];
+        x[row] = sum / A[row][row];
+      }
+      return true;
+    };
+
+    double chi2 = eval_chi2(p);
+    double lambda = 1e-3;
+    double H_final[4][4] = {{0}};
+
+    for (int iter = 0; iter < 40; ++iter) {
+      double H[4][4] = {{0}};
+      double g[4]    = {0};
+      const double inv_p3 = 1.0 / p[3];
+      for (int ib = i_first; ib <= i_last; ++ib) {
+        const double x = (ib - 0.5) * timestep_APV;
+        const double u = (x - p[2]) * inv_p3;
+        const double z = std::max(-60.0, std::min(60.0, -u));
+        const double sig = 1.0 / (1.0 + std::exp(z));
+        const double dsig = sig * (1.0 - sig);
+        const double res = y_arr[ib] - (p[0] + p[1] * sig);
+        const double J[4] = {1.0, sig, -p[1] * inv_p3 * dsig, -p[1] * inv_p3 * u * dsig};
+        for (int a = 0; a < 4; ++a) {
+          g[a] += J[a] * res;
+          for (int b = a; b < 4; ++b) H[a][b] += J[a] * J[b];
+        }
+      }
+      for (int a = 0; a < 4; ++a) {
+        for (int b = 0; b < a; ++b) H[a][b] = H[b][a];
+        for (int b = 0; b < 4; ++b) H_final[a][b] = H[a][b];
+      }
+
+      double A[4][4];
+      double rhs[4];
+      for (int a = 0; a < 4; ++a) {
+        rhs[a] = g[a];
+        for (int b = 0; b < 4; ++b) A[a][b] = H[a][b];
+        A[a][a] += lambda * std::max(H[a][a], 1e-6);
+      }
+
+      double dp[4] = {0};
+      if (!solve4x4(A, rhs, dp)) {
+        lambda *= 10.0;
+        if (lambda > 1e12) break;
+        continue;
+      }
+
+      double p_try[4];
+      for (int a = 0; a < 4; ++a) {
+        p_try[a] = std::max(lo[a], std::min(hi[a], p[a] + dp[a]));
+      }
+      const double chi2_try = eval_chi2(p_try);
+      if (chi2_try < chi2) {
+        const double dchi2 = chi2 - chi2_try;
+        const double dt = std::abs(p_try[2] - p[2]);
+        for (int a = 0; a < 4; ++a) p[a] = p_try[a];
+        chi2 = chi2_try;
+        lambda = std::max(1e-7, lambda * 0.3);
+        if (dt < 1e-4 && dchi2 <= 1e-8 * std::max(1.0, chi2)) break;
+      } else {
+        lambda *= 5.0;
+        if (lambda > 1e12) break;
+      }
+    }
+
+    // Estimate 1-sigma uncertainty on p[2] from (J^T J)^{-1}_{22}
+    double A_cov[4][4];
+    double e2[4] = {0.0, 0.0, 1.0, 0.0};
+    double col2[4] = {0.0, 0.0, 0.0, 0.0};
+    for (int a = 0; a < 4; ++a) {
+      for (int b = 0; b < 4; ++b) A_cov[a][b] = H_final[a][b];
+      A_cov[a][a] += 1e-12;
+    }
+    double dtFD = 0.0;
+    if (solve4x4(A_cov, e2, col2) && col2[2] > 0.0) {
+      dtFD = std::sqrt(col2[2]);
+    }
+
     // Event-common 40 MHz clock phase is already applied in Integration(); do not add per-strip jitter
-    double tFD  = f_FD.GetParameter(2);
-    double dtFD = f_FD.GetParError(2);
-    Set_Time(tFD);
+    Set_Time(p[2]);
     Set_dTime(dtFD);
     return;
   }
