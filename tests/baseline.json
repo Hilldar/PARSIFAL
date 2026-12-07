@@ -7,16 +7,16 @@
     "metrics": {
       "angle": 0,
       "QindMPV": 92.7008,
-      "Qread": 87.552,
-      "RatioQ": 0.6787,
-      "Size": 3.7959,
-      "CCres": 29.0,
-      "TPCres": 1227.0,
-      "T0res": 18.6,
+      "Qread": 87.874,
+      "RatioQ": 0.6781,
+      "Size": 3.9388,
+      "CCres": 22.0,
+      "TPCres": 956.0,
+      "T0res": 27.8,
       "Eff": 0.98,
-      "Eff_TPC": 0.94,
-      "CCres_RMS": 36.0,
-      "CCres_DG": 44.0
+      "Eff_TPC": 0.9,
+      "CCres_RMS": 21.0,
+      "CCres_DG": 39.0
     }
   },
   "TIGER": {
@@ -27,16 +27,16 @@
     "metrics": {
       "angle": 0,
       "QindMPV": 70.5913,
-      "Qread": 64.1595,
-      "RatioQ": 0.6527,
-      "Size": 2.2857,
-      "CCres": 23.0,
-      "TPCres": 149.0,
-      "T0res": 10.1,
+      "Qread": 64.225,
+      "RatioQ": 0.6532,
+      "Size": 2.3265,
+      "CCres": 24.0,
+      "TPCres": 122.0,
+      "T0res": 7.3,
       "Eff": 0.98,
-      "Eff_TPC": 0.28,
-      "CCres_RMS": 24.0,
-      "CCres_DG": 33.0
+      "Eff_TPC": 0.32,
+      "CCres_RMS": 23.0,
+      "CCres_DG": 34.0
     }
   },
   "TIGER_15": {
@@ -47,16 +47,16 @@
     "metrics": {
       "angle": 15,
       "QindMPV": 71.1721,
-      "Qread": 67.3355,
-      "RatioQ": 0.6475,
-      "Size": 4.04,
-      "CCres": 190.0,
-      "TPCres": 171.0,
-      "T0res": 24.9,
+      "Qread": 68.2794,
+      "RatioQ": 0.6573,
+      "Size": 4.12,
+      "CCres": 189.0,
+      "TPCres": 140.0,
+      "T0res": 16.6,
       "Eff": 1.0,
-      "Eff_TPC": 0.96,
+      "Eff_TPC": 0.94,
       "CCres_RMS": 190.0,
-      "CCres_DG": 190.0
+      "CCres_DG": 189.0
     }
   },
   "TORA": {

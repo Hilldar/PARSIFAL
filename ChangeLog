@@ -1,6 +1,11 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-07] - RF / AI (Promote Calibrated Gaussian White Noise to Standard Default on APV & TIGER)
+- `src/Common/Common.h`, `src/main/main_sim.C`, `src/Readout/Readout.C`: promoted `Gaussian_Noise_APV_TIGER = true` (`--gaussian-noise 1` by default, still overridable to `0` for legacy 50-sinusoid noise), unifying calibrated i.i.d. Gaussian white noise across all three ASICs (APV25, TIGER, TORA).
+- Verified 200-event HV scans (`APV 30–39`: `Q_rel = 5.87%`, `S_RMSE = 0.180`, `RMSE_Qt = 0.0128` shift `0`, plateau `R_dg ⊕ 30 = 47.6–54.1 µm`; `TIGER 10–24`: unchanged plateau `R_dg ⊕ 30 = 44.6–47.6 µm`) and 1-thread speedups (`APV25`: `75.7 -> 21.4 ms/ev`, `3.53x`; `TIGER`: `66.1 -> 30.5 ms/ev`, `2.17x`).
+- Refreshed `tests/baseline.json` (`N=50`, 4 cases), verified bit-for-bit OpenMP determinism (`--threads 1` and `--threads 2`), and synchronized `README.md`, `PARSIFAL_GUIDE.md`, and `.agents/skills/{parsifal-compare-plot,parsifal-daily-report}/SKILL.md`.
+
 [2026-12-06] - RF / AI (Calibration & Physics Defaults: Saturation Ensemble, APV Timing, DG+30um Plots & Standard P2-C Defaults)
 - `src/Common/Common.h`: promoted literature P2-C physics models to standard defaults (`Enable_Delta_Rays = true`, `MicroWell_Pitch_mm = 0.140`, `TIGER_Thr_Sigma_fC = 1.0`, all still overridable to `0` via CLI), and calibrated APV/TIGER saturation parameters to experimental `exp_HVscan_{APV,TIGER}.pdf` peaks (`saturation_APV = 2020 ± 90 ADC`, `saturation_TIGER = 622 ± 25 mV`).
 - `src/Readout/Readout.{h,C}`: added deterministic `FastRNG r_sat` sampling one flat saturation ceiling per channel/event (eliminating the 2-strip beam-center ensemble collapse while preserving flat-topped waveforms; applied likewise to `TIGER_Thr_Sigma_fC`), and moved `Measure_Time_APV()` before ADC saturation clipping to eliminate `-15..-35 ns` saturation time-walk at high gain (`T0res` at `660–670 V`: `17.2–18.8 ns -> 11.9–12.1 ns`).

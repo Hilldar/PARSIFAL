@@ -1418,7 +1418,7 @@ namespace PARSIFAL2{
       FastRNG r_local(seeds[ich]);
       double* __restrict__ buf = channel[ich]->Get_Histo_cur_buffer()->GetArray();
       if(Use_Gaussian_Noise()){
-        // True i.i.d. Gaussian white noise per 1 ns bin (always ON for TORA; opt-in via --gaussian-noise 1 for APV/TIGER)
+        // True i.i.d. Gaussian white noise per 1 ns bin (always ON for TORA; default ON for APV/TIGER, disable via --gaussian-noise 0)
         for(int itime = 1; itime <= total_ns; itime++){
           buf[itime] += r_local.Gaus(0.0, noise_amplitude);
         }

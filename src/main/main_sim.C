@@ -434,7 +434,7 @@ static void PrintUsage(const char* prog) {
        << "  --delta-ray-max-e <N>    Max electrons in extended Rutherford delta-ray tail (default 2000; <=200 disables tail)\n"
        << "  --microwell-pitch <mm>   Enable hexagonal micro-well grid snapping [mm] (0 = OFF; physical 0.140)\n"
        << "  --tiger-thr-sigma <fC>   Enable per-channel TIGER threshold dispersion [fC] (0 = OFF; physical ~1.0)\n"
-       << "  --gaussian-noise <0|1>   Enable calibrated Gaussian white noise on APV/TIGER (default 0; always ON for TORA)\n"
+       << "  --gaussian-noise <0|1>   Enable calibrated Gaussian white noise on APV/TIGER (default 1; always ON for TORA)\n"
        << "  --recalib-noise <0|1>    Force noise recalibration ignoring src/Electronics/noise_calib.txt cache\n"
        << "  --resistive-sq <MOhm/sq> Override Resistive_sq_MOhm [MOhm/sq] from run_list.txt (default 75.0)\n"
        << "  --resistive-d1 <mm>      Override Resistive_d1_mm [mm] from run_list.txt (default 0.050)\n"

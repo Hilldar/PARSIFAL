@@ -37,7 +37,7 @@ namespace PARSIFAL2{
   inline int    Delta_Ray_Max_Elec      = 2000;  // Max secondary electrons in extended Rutherford delta-ray tail (~52 keV; <=200 disables extension)
   inline double MicroWell_Pitch_mm      = 0.140; // Hexagonal micro-well grid pitch [mm] on u-RWELL (default 0.140; --microwell-pitch 0 disables)
   inline double TIGER_Thr_Sigma_fC      = 1.0;   // Per-channel TIGER threshold dispersion [fC] (default 1.0; --tiger-thr-sigma 0 disables)
-  inline bool   Gaussian_Noise_APV_TIGER = false; // Opt-in Gaussian white noise + calibration cache for APV/TIGER (always ON for TORA)
+  inline bool   Gaussian_Noise_APV_TIGER = true;  // Calibrated i.i.d. Gaussian white noise + calibration cache for APV/TIGER (default ON; disable with --gaussian-noise 0; always ON for TORA)
   inline bool   Recalib_Noise           = false; // Force noise recalibration ignoring src/Electronics/noise_calib.txt cache
   inline double Resistive_sq_MOhm       = 75.0;  // DLC surface resistivity [MOhm/sq]
   inline double Resistive_d1_mm         = 0.050; // Insulator thickness [mm] between readout strips and DLC
