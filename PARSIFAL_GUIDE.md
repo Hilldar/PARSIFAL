@@ -190,7 +190,8 @@ If `angle_deg` is omitted, `Simulate` launches 7 angles (`0, 5, 7, 10, 15, 20, 3
 | `--space-diff <val>` | `run_list.txt` | Override `SpaceDiffFctr` |
 | `--drift-slope <ns/cm>` | `100.0` | Override $\mu$-RWELL drift-time slope `TemporalShiftDrift[1]` |
 | `--drift-gap <mm>` | `run_list.txt` | Override gas drift gap thickness $d_2$ (`> 0`) |
-| `--apv-sat <ADC>` | `1970` | Override APV25 ADC saturation ceiling |
+| `--apv-sat <ADC>` | `2020` | Override APV25 ADC saturation ceiling |
+| `--apv-clock-jitter <0\|1>` | `0` | Enable (`1`) or disable (`0`, default) event-common 25 ns APV25 clock-phase jitter |
 | `--t0-tpc <ns>` | `-1.0` (auto) | Override $\mu$TPC $T_0$ in ns (`< 0` selects setup/ASIC defaults: `141 ns` GEM, `197/195/215 ns` APV/TIGER/TORA on $\mu$-RWELL) |
 | `--cluster-dt <ns>` | `250.0` | Max time gap [ns] across `dead_strip` gaps (`dch > 1`) during clusterization (`<= 0` disables cut) |
 | `-h`, `--help` | — | Print usage summary and exit |

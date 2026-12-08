@@ -145,6 +145,11 @@ Each numeric row in `run_list.txt` specifies a **27-column** run configuration:
 ## ChangeLog
 
 ### 2026-12-08
+- **TORA Unified Ion Tail, `--apv-clock-jitter` Toggle & 30 µm Telescope Quadrature Default:**
+  - Updated TORA HV/parametric scan blocks (`50–119`, `210–259`) in `run_list.txt` to unified ion-tail physics (`IT_Length = 35 ns`, `IT_ratio = 0.85`; `50–119` baseline `nEvt = 1000`, `Noise_fC = 1.0`, `TORA_thr = 6.0`).
+  - Added `--apv-clock-jitter <0|1>` (`APV_Clock_Jitter = false` default) in `Common.h` / `Readout.C` / `main_sim.C`.
+  - Enabled `sigma_tel_um = 30.0` µm tracking-telescope quadrature by default in `src/Plot/HVscan.C` and `src/Plot/AngleScan.C` (CC and µTPC) with clean `"Spatial resolution [#mum]"` Y-axis labels.
+  - Refreshed `tests/baseline.json` (`N=50`, 4 cases) and verified bit-for-bit OpenMP determinism (`--threads 1` and `--threads 2`).
 - **Unified APV25 & TIGER Standard Tuning (`run_list.txt`), `HVscan.C` Y-Axis & Baseline Refresh:**
   - Updated standard APV25 (`30–39`) and TIGER (`10–24`) HV scan blocks in `run_list.txt` to the unified physics tuning (`IT_Length = 35 ns`, `IT_ratio = 0.85`, constant `GainFctr = 2.65`, Riegler 2016 resistive parameters; APV25 `APV_ped = 1.15`; TIGER single-exponential `DetGain(HV)` with `beta = 0.0144 V^-1`), and removed temporary tuning blocks (`300–344`, `282` validated numeric runs).
   - Simplified the spatial resolution Y-axis label in `src/Plot/HVscan.C` to `"Spatial resolution [#mum]"`.

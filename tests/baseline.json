@@ -7,16 +7,16 @@
     "metrics": {
       "angle": 0,
       "QindMPV": 92.7008,
-      "Qread": 89.0621,
-      "RatioQ": 0.6889,
-      "Size": 3.7347,
-      "CCres": 22.0,
-      "TPCres": 720.0,
-      "T0res": 18.4,
+      "Qread": 88.9305,
+      "RatioQ": 0.6871,
+      "Size": 3.6939,
+      "CCres": 25.0,
+      "TPCres": 1201.0,
+      "T0res": 11.8,
       "Eff": 0.98,
-      "Eff_TPC": 0.9,
-      "CCres_RMS": 22.0,
-      "CCres_DG": 37.0
+      "Eff_TPC": 0.86,
+      "CCres_RMS": 25.0,
+      "CCres_DG": 33.0
     }
   },
   "TIGER": {
@@ -67,16 +67,16 @@
     "metrics": {
       "angle": 0,
       "QindMPV": 92.7008,
-      "Qread": 83.7838,
-      "RatioQ": 0.6734,
-      "Size": 2.898,
+      "Qread": 85.2795,
+      "RatioQ": 0.6857,
+      "Size": 2.9592,
       "CCres": 24.0,
-      "TPCres": 34.0,
-      "T0res": 11.2,
+      "TPCres": 72.0,
+      "T0res": 12.6,
       "Eff": 0.98,
-      "Eff_TPC": 0.5,
-      "CCres_RMS": 27.0,
-      "CCres_DG": 36.0
+      "Eff_TPC": 0.1,
+      "CCres_RMS": 26.0,
+      "CCres_DG": 37.0
     }
   }
 }

@@ -1484,8 +1484,9 @@ namespace PARSIFAL2{
     const int total_ns = n_ns + n_ns_buffer;
     const int elec = Get_Electronics();
 
-    // Common per-event APV25 40 MHz clock phase in [0, 25) ns (shared across all strips in the event)
-    const double apv_clock_phase = (elec == 0) ? r->Uniform(0.0, timestep_APV) : 0.0;
+    // Common per-event APV25 40 MHz clock phase in [0, 25) ns (shared across all strips in the event).
+    // Disabled by default (models trigger-TDC clock-phase compensation); enable via --apv-clock-jitter 1.
+    const double apv_clock_phase = (elec == 0 && APV_Clock_Jitter) ? r->Uniform(0.0, timestep_APV) : 0.0;
 
     const size_t n_ch = channel.size();
     #pragma omp parallel for

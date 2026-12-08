@@ -104,7 +104,7 @@ struct AngleBounds {
 static bool Add_angle_scan(int run_id, int n_evt_override,
                            int color, int marker_style, int open_marker,
                            const string& label, const TString& data_dir,
-                           AngleBounds& bounds) {
+                           AngleBounds& bounds, double sigma_tel_um = 30.0) {
   TString filename = Form("%s/%d/summary.txt", data_dir.Data(), run_id);
   ifstream file(filename.Data());
   if (!file.good()) {
@@ -142,11 +142,16 @@ static bool Add_angle_scan(int run_id, int n_evt_override,
     const int n_tpc_est = (Eff_TPC >= 0.0f) ? static_cast<int>(round(Eff_TPC * n_evt)) : -1;
     const bool tpc_stat_ok = (n_tpc_est < 0 || n_tpc_est >= kMinTpcEvents);
 
+    double cc_tot = (sigma_tel_um > 0.0) ? hypot(static_cast<double>(CCres), sigma_tel_um)
+                                         : static_cast<double>(CCres);
+    double tpc_tot = (sigma_tel_um > 0.0) ? hypot(static_cast<double>(TPCres), sigma_tel_um)
+                                          : static_cast<double>(TPCres);
+
     cout << "  Angle=" << setw(2) << fixed << setprecision(0) << Angle << " deg"
          << "  Q=" << setprecision(2) << Qread << " fC"
          << "  S=" << setprecision(3) << Size
-         << "  CC=" << setprecision(1) << CCres << " um"
-         << "  uTPC=" << setprecision(1) << TPCres << " um"
+         << "  CC=" << setprecision(1) << cc_tot << " um"
+         << "  uTPC=" << setprecision(1) << tpc_tot << " um"
          << "  T0res=" << setprecision(1) << T0res << " ns"
          << "  Eff=" << setprecision(3) << Eff;
     if (Eff_TPC >= 0.0f) {
@@ -167,14 +172,14 @@ static bool Add_angle_scan(int run_id, int n_evt_override,
       v_etpc_eff.push_back(Eff_TPC);
       v_eetpc_eff.push_back(sqrt(max(Eff_TPC * (1.0f - Eff_TPC), 0.0f) / max(n_evt, 1)));
     }
-    v_cc.push_back(CCres);
-    v_ecc.push_back(CCres * 0.05);
+    v_cc.push_back(cc_tot);
+    v_ecc.push_back(cc_tot * 0.05);
     if (tpc_stat_ok) {
       v_ang_tpc.push_back(Angle);
       v_eang_tpc.push_back(0.0);
-      v_tpc.push_back(TPCres);
-      v_etpc.push_back(TPCres * 0.05);
-      bounds.tpc_max = max(bounds.tpc_max, static_cast<double>(TPCres));
+      v_tpc.push_back(tpc_tot);
+      v_etpc.push_back(tpc_tot * 0.05);
+      bounds.tpc_max = max(bounds.tpc_max, tpc_tot);
     }
     v_t0.push_back(T0res);
     const double n_eff = max(static_cast<double>(Eff) * max(n_evt, 1), 1.0);
@@ -186,7 +191,7 @@ static bool Add_angle_scan(int run_id, int n_evt_override,
     bounds.ang_max = max(bounds.ang_max, static_cast<double>(Angle));
     bounds.q_max   = max(bounds.q_max, static_cast<double>(Qread));
     bounds.s_max   = max(bounds.s_max, static_cast<double>(Size));
-    bounds.cc_max  = max(bounds.cc_max, static_cast<double>(CCres));
+    bounds.cc_max  = max(bounds.cc_max, cc_tot);
     bounds.t0_max  = max(bounds.t0_max, static_cast<double>(T0res));
   }
 
@@ -271,7 +276,8 @@ void AngleScan(TString scans = "36:Run 36 (APV G=5000)",
                TString tag = "",
                TString data_dir = "",
                TString out_dir = "",
-               int n_evt_err = 0) {
+               int n_evt_err = 0,
+               double sigma_tel_um = 30.0) {
   gStyle->SetOptStat(0);
 
   // Auto-detect data/ and pdf/ directories whether invoked from repo root or src/Plot/
@@ -338,7 +344,7 @@ void AngleScan(TString scans = "36:Run 36 (APV G=5000)",
     if (label.empty()) label = Form("Run %d", run_id);
     int marker = markers[i % 6];
     int open_m = open_markers[i % 6];
-    if (Add_angle_scan(run_id, n_evt_err, color, marker, open_m, label, data_dir, bounds)) {
+    if (Add_angle_scan(run_id, n_evt_err, color, marker, open_m, label, data_dir, bounds, sigma_tel_um)) {
       added++;
     }
   }

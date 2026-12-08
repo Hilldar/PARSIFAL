@@ -181,7 +181,7 @@ static void Add_scan_runs(const vector<int>& runs,
                           double min_hv_res = 0.0,
                           bool use_res_rms = false,
                           bool use_res_dg = false,
-                          double sigma_tel_um = 0.0) {
+                          double sigma_tel_um = 30.0) {
   cout << "---------------------" << endl;
   cout << legenda << endl;
   vector<double> v_g, v_eg, v_hv, v_ehv;
@@ -398,7 +398,7 @@ void HVscan(TString mode = "APV",
             bool use_res_rms = false,
             double hv_xmin = 380.0,
             bool use_res_dg = false,
-            double sigma_tel_um = 0.0) {
+            double sigma_tel_um = 30.0) {
   mode.ToUpper();
   // Disable experimental data overlay automatically when no exp dataset exists (TORA)
   if (mode == "TORA") plot_exp = false;

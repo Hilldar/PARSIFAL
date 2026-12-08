@@ -1,6 +1,12 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-08] - RF / AI (TORA Unified Ion Tail, APV Clock-Jitter Toggle & 30 um Telescope Quadrature Default)
+- `run_list.txt`: updated TORA HV/parametric scan blocks (`50–119`, `210–259`) to unified physics tuning (`IT_Length = 35 ns`, `IT_ratio = 0.85`; baseline `50–119` set to `nEvt = 1000`, `Noise_fC = 1.0`, `TORA_thr = 6.0`).
+- `src/Common/Common.h`, `src/Readout/Readout.C`, `src/main/main_sim.C`: added `--apv-clock-jitter <0|1>` CLI toggle with `APV_Clock_Jitter = false` default (disabling the artificial 25 ns uniform clock-phase jitter in `Integration()` by default, still re-enableable via `--apv-clock-jitter 1`).
+- `src/Plot/HVscan.C`, `src/Plot/AngleScan.C`: promoted `sigma_tel_um = 30.0` µm tracking-telescope quadrature to the standard default for all spatial resolution plots (both CC and µTPC) while keeping the clean Y-axis label `"Spatial resolution [#mum]"`.
+- Refreshed `tests/baseline.json` (`N=50`, 4 cases) and verified bit-for-bit OpenMP determinism (`--threads 1` and `--threads 2`).
+
 [2026-12-08] - RF / AI (Unified APV25 & TIGER Standard Tuning in run_list.txt, HVscan Y-Axis & Baseline Refresh)
 - `run_list.txt`: updated standard APV25 (`30–39`) and TIGER (`10–24`) HV scan blocks to the unified physics tuning (`IT_Length = 35 ns`, `IT_ratio = 0.85`, constant `GainFctr = 2.65`, Riegler 2016 `R_sq = 75 MOhm/sq`, `d1 = 50 µm`, `eps_r1 = 3.5`, `hq = 85 µm`; APV25 `APV_ped = 1.15` with `Noise_fC = 0.50`; TIGER single-exponential `DetGain(HV)` with `beta = 0.0144 V^-1`, `thr = 6.0 fC`), and removed temporary tuning blocks (`300–344`, restoring `282` validated numeric runs).
 - `src/Plot/HVscan.C`: simplified the spatial resolution Y-axis title to `"Spatial resolution [#mum]"`.

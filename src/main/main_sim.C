@@ -436,6 +436,7 @@ static void PrintUsage(const char* prog) {
        << "  --tiger-thr-sigma <fC>   Enable per-channel TIGER threshold dispersion [fC] (0 = OFF; physical ~1.0)\n"
        << "  --gaussian-noise <0|1>   Enable calibrated Gaussian white noise on APV/TIGER (default 1; always ON for TORA)\n"
        << "  --recalib-noise <0|1>    Force noise recalibration ignoring src/Electronics/noise_calib.txt cache\n"
+       << "  --apv-clock-jitter <0|1> Enable common-mode 25 ns APV25 clock phase jitter (default 0 = OFF)\n"
        << "  --resistive-sq <MOhm/sq> Override Resistive_sq_MOhm [MOhm/sq] from run_list.txt (default 75.0)\n"
        << "  --resistive-d1 <mm>      Override Resistive_d1_mm [mm] from run_list.txt (default 0.050)\n"
        << "  --resistive-eps <val>    Override Resistive_eps_r1 from run_list.txt (default 3.5)\n"
@@ -497,6 +498,7 @@ int main(int argc, char* argv[]){
       else if(arg == "--tiger-thr-sigma"){ if(!need_val(arg)) return 1; TIGER_Thr_Sigma_fC = stod(argv[++i]); if(TIGER_Thr_Sigma_fC < 0.0){ cerr << "ERROR: --tiger-thr-sigma must be >= 0 fC" << endl; return 1; } }
       else if(arg == "--gaussian-noise"){ if(!need_val(arg)) return 1; Gaussian_Noise_APV_TIGER = (stoi(argv[++i]) != 0); }
       else if(arg == "--recalib-noise"){ if(!need_val(arg)) return 1; Recalib_Noise = (stoi(argv[++i]) != 0); }
+      else if(arg == "--apv-clock-jitter"){ if(!need_val(arg)) return 1; APV_Clock_Jitter = (stoi(argv[++i]) != 0); }
       else if(arg == "--resistive-sq" || arg == "--riegler-rsq"){ if(!need_val(arg)) return 1; g_override_res_sq = stod(argv[++i]); }
       else if(arg == "--resistive-d1" || arg == "--riegler-d1"){ if(!need_val(arg)) return 1; g_override_res_d1 = stod(argv[++i]); }
       else if(arg == "--resistive-eps" || arg == "--riegler-eps"){ if(!need_val(arg)) return 1; g_override_res_eps = stod(argv[++i]); }
