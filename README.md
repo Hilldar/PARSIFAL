@@ -144,6 +144,12 @@ Each numeric row in `run_list.txt` specifies a **27-column** run configuration:
 
 ## ChangeLog
 
+### 2026-12-08
+- **Unified APV25 & TIGER Standard Tuning (`run_list.txt`), `HVscan.C` Y-Axis & Baseline Refresh:**
+  - Updated standard APV25 (`30–39`) and TIGER (`10–24`) HV scan blocks in `run_list.txt` to the unified physics tuning (`IT_Length = 35 ns`, `IT_ratio = 0.85`, constant `GainFctr = 2.65`, Riegler 2016 resistive parameters; APV25 `APV_ped = 1.15`; TIGER single-exponential `DetGain(HV)` with `beta = 0.0144 V^-1`), and removed temporary tuning blocks (`300–344`, `282` validated numeric runs).
+  - Simplified the spatial resolution Y-axis label in `src/Plot/HVscan.C` to `"Spatial resolution [#mum]"`.
+  - Refreshed `tests/baseline.json` (`N=50`, 4 cases) and verified bit-for-bit OpenMP determinism (`--threads 1` and `--threads 2`).
+
 ### 2026-12-05
 - **Audit Phase P0 (Makefile hardening & critical physics/readout/plot bugfixes):**
   - Hardened `Makefile` (`PARSIFAL ?= $(CURDIR)`, order-only dirs for `make -j`, `:=` on `root-config`, `LDLIBS` link order, `-O3` + optional `NATIVE=1`, `make test` wired to `tests/regression_test.sh`).
