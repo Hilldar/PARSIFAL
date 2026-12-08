@@ -145,6 +145,7 @@ Each numeric row in `run_list.txt` specifies a **27-column** run configuration:
 ## ChangeLog
 
 ### 2026-12-08
+- **Trim `run_list.txt` to Baseline Runs (`0–59`) & Merge to `main`:** removed parametric scan blocks `>= 60` (`42` validated baseline numeric runs retained).
 - **TORA Unified Ion Tail, `--apv-clock-jitter` Toggle & 30 µm Telescope Quadrature Default:**
   - Updated TORA HV/parametric scan blocks (`50–119`, `210–259`) in `run_list.txt` to unified ion-tail physics (`IT_Length = 35 ns`, `IT_ratio = 0.85`; `50–119` baseline `nEvt = 1000`, `Noise_fC = 1.0`, `TORA_thr = 6.0`).
   - Added `--apv-clock-jitter <0|1>` (`APV_Clock_Jitter = false` default) in `Common.h` / `Readout.C` / `main_sim.C`.

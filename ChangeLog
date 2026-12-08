@@ -1,6 +1,9 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-08] - RF / AI (Trim run_list.txt to Baseline Runs 0–59 & Merge to main)
+- `run_list.txt`: removed parametric scan blocks `>= 60` (`288` lines removed), leaving `42` validated baseline numeric runs (`0–1`, `10–24`, `30–39`, `40–43`, `50–59`).
+
 [2026-12-08] - RF / AI (TORA Unified Ion Tail, APV Clock-Jitter Toggle & 30 um Telescope Quadrature Default)
 - `run_list.txt`: updated TORA HV/parametric scan blocks (`50–119`, `210–259`) to unified physics tuning (`IT_Length = 35 ns`, `IT_ratio = 0.85`; baseline `50–119` set to `nEvt = 1000`, `Noise_fC = 1.0`, `TORA_thr = 6.0`).
 - `src/Common/Common.h`, `src/Readout/Readout.C`, `src/main/main_sim.C`: added `--apv-clock-jitter <0|1>` CLI toggle with `APV_Clock_Jitter = false` default (disabling the artificial 25 ns uniform clock-phase jitter in `Integration()` by default, still re-enableable via `--apv-clock-jitter 1`).
