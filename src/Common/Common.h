@@ -36,14 +36,15 @@ namespace PARSIFAL2{
   inline bool   Enable_Delta_Rays       = true;  // Delta-ray lateral range + Rutherford tail (>200 e-) in Ionization (default ON; --delta-rays 0 disables)
   inline int    Delta_Ray_Max_Elec      = 2000;  // Max secondary electrons in extended Rutherford delta-ray tail (~52 keV; <=200 disables extension)
   inline double MicroWell_Pitch_mm      = 0.140; // Hexagonal micro-well grid pitch [mm] on u-RWELL (default 0.140; --microwell-pitch 0 disables)
-  inline double TIGER_Thr_Sigma_fC      = 1.0;   // Per-channel TIGER threshold dispersion [fC] (default 1.0; --tiger-thr-sigma 0 disables)
+  inline double TIGER_Thr_Sigma_fC      = 1.8;   // Per-channel TIGER threshold dispersion [fC] (default 1.8; --tiger-thr-sigma 0 disables)
   inline bool   Gaussian_Noise_APV_TIGER = true;  // Calibrated i.i.d. Gaussian white noise + calibration cache for APV/TIGER (default ON; disable with --gaussian-noise 0; always ON for TORA)
   inline bool   Recalib_Noise           = false; // Force noise recalibration ignoring src/Electronics/noise_calib.txt cache
   inline bool   APV_Clock_Jitter        = false; // Common-mode per-event 40 MHz (25 ns) APV25 clock phase jitter (default OFF = trigger-TDC phase compensated; enable with --apv-clock-jitter 1)
-  inline double Resistive_sq_MOhm       = 75.0;  // DLC surface resistivity [MOhm/sq]
+  inline double Resistive_sq_MOhm       = 82.5;  // DLC surface resistivity [MOhm/sq]
   inline double Resistive_d1_mm         = 0.050; // Insulator thickness [mm] between readout strips and DLC
   inline double Resistive_eps_r1        = 3.5;   // Insulator relative permittivity (Kapton/prepreg)
-  inline double Resistive_hq_mm         = 0.085; // Effective avalanche height above DLC [mm]
+  inline double Resistive_hq_mm         = 0.103; // Effective avalanche height above DLC [mm]
+  inline double Capacitive_Crosstalk    = 0.0;   // Linear nearest-neighbor inter-strip capacitive crosstalk fraction (0 = off)
   inline int    Resistive_SubStrip_Bins = 8;     // Sub-strip bins for exact Riegler resistive induction (1..32, default 8)
   inline int    Get_Effective_SubStrip_Bins() {
     int n = Resistive_SubStrip_Bins;
@@ -51,9 +52,13 @@ namespace PARSIFAL2{
     if(n > 32) n = 32;
     return n;
   }
-  inline int    Ion_Tail_Mode           = 1;     // Ion tail shape: 1 = exponential (standard), 0 = boxcar
+  inline int    Ion_Tail_Mode           = 2;     // Ion tail shape: 2 = box+exp (standard, Garfield++ Ar/CO2/CF4), 1 = exponential, 0 = boxcar
+  inline double Ion_Tail_Box_ns         = 23.1;  // Box plateau duration [ns] for Ion_Tail_Mode == 2 (GlobalOpt2)
+  inline double Ion_Tail_Exp_ns         = 32.0;  // Exponential decay tail [ns] for Ion_Tail_Mode == 2 (GlobalOpt2)
   inline int    Get_Effective_Ion_Tail_Mode() {
-    return (Ion_Tail_Mode != 0) ? 1 : 0;
+    if(Ion_Tail_Mode == 0) return 0;
+    if(Ion_Tail_Mode == 1) return 1;
+    return 2;
   }
   inline double Drift_Time_Slope        = 100.0; // uRWELL TemporalShiftDrift[1] [ns/cm] (default 100.0)
   inline double Get_Effective_Drift_Time_Slope() {

@@ -17,6 +17,13 @@ static double g_override_res_sq = -1.0;
 static double g_override_res_d1 = -1.0;
 static double g_override_res_eps = -1.0;
 static double g_override_res_hq = -1.0;
+static double g_override_det_gain = -1.0;
+static double g_override_gain_slope = 1.0;
+static double g_override_gain_pivot = -1.0;
+static double g_override_noise_fc = -1.0;
+static double g_override_apv_thr = -1.0;
+static double g_override_tiger_thr_e = -1.0;
+static double g_override_tiger_thr_t = -1.0;
 
 using namespace PARSIFAL2;
 
@@ -107,7 +114,10 @@ static void Write_InfoSim(const string& info_path,
        << "Temporal Diffusion Factor  : " << var[4] << "\n"
        << "Ion Tail Length            : " << var[12] << " ns\n"
        << "Ion Tail Slow/Total Ratio  : " << var[13] << "\n"
-       << "Ion Tail Mode              : " << (Get_Effective_Ion_Tail_Mode() == 1 ? "exponential (1)" : "boxcar (0)") << "\n"
+       << "Ion Tail Mode              : "
+       << (Get_Effective_Ion_Tail_Mode() == 2
+             ? Form("box+exp (2, t_box=%.1f ns, tau=%.1f ns)", Ion_Tail_Box_ns, Ion_Tail_Exp_ns)
+             : (Get_Effective_Ion_Tail_Mode() == 1 ? "exponential (1)" : "boxcar (0)")) << "\n"
        << "Drift Time Slope (uRWELL)  : " << Get_Effective_Drift_Time_Slope() << " ns/cm\n\n"
 
        << "[Resistive Layer]\n"
@@ -325,6 +335,21 @@ void Run_i(string folder_i, int angle_i){
   apply_override(g_override_res_d1,     var[6]);
   apply_override(g_override_res_eps,    var[7]);
   apply_override(g_override_res_hq,     var[8]);
+  apply_override(g_override_det_gain,   var[9]);
+  if(g_override_gain_pivot > 0.0 && g_override_gain_slope != 1.0) {
+    // Log-linear HV gain-slope scaling around pivot: G' = G0 * (G / G0)^beta
+    const double g_base = stod(var[9]);
+    if(g_base > 0.0) {
+      const double g_scaled = g_override_gain_pivot * TMath::Power(g_base / g_override_gain_pivot, g_override_gain_slope);
+      ostringstream oss;
+      oss << g_scaled;
+      var[9] = oss.str();
+    }
+  }
+  apply_override(g_override_noise_fc,     var[10]);
+  apply_override(g_override_apv_thr,      var[15]);
+  apply_override(g_override_tiger_thr_e,  var[16]);
+  apply_override(g_override_tiger_thr_t,  var[17]);
   Resistive_sq_MOhm = stod(var[5]);
   Resistive_d1_mm   = stod(var[6]);
   Resistive_eps_r1  = stod(var[7]);
@@ -430,26 +455,36 @@ static void PrintUsage(const char* prog) {
        << "  --tora-shaper <1|3>      TORA shaper order (1 or 3, default 3)\n"
        << "  --tora-shaper-cc <0|1>   Enable TORA 3rd-order Bessel complex-pole shaper (1 real + 2 c.c., default 0)\n"
        << "  --tora-tot-charge <0|1>  Enable TORA ballistic linear-ToT charge readout (5 ns TDC step, default 0)\n"
-       << "  --delta-rays <0|1>       Enable delta-ray lateral range + Rutherford tail (>200 e-) (default 0)\n"
+       << "  --delta-rays <0|1>       Enable delta-ray lateral range + Rutherford tail (>200 e-) (default 1)\n"
        << "  --delta-ray-max-e <N>    Max electrons in extended Rutherford delta-ray tail (default 2000; <=200 disables tail)\n"
        << "  --microwell-pitch <mm>   Enable hexagonal micro-well grid snapping [mm] (0 = OFF; physical 0.140)\n"
-       << "  --tiger-thr-sigma <fC>   Enable per-channel TIGER threshold dispersion [fC] (0 = OFF; physical ~1.0)\n"
+       << "  --tiger-thr-sigma <fC>   Enable per-channel TIGER threshold dispersion [fC] (0 = OFF; default 1.8)\n"
        << "  --gaussian-noise <0|1>   Enable calibrated Gaussian white noise on APV/TIGER (default 1; always ON for TORA)\n"
        << "  --recalib-noise <0|1>    Force noise recalibration ignoring src/Electronics/noise_calib.txt cache\n"
        << "  --apv-clock-jitter <0|1> Enable common-mode 25 ns APV25 clock phase jitter (default 0 = OFF)\n"
-       << "  --resistive-sq <MOhm/sq> Override Resistive_sq_MOhm [MOhm/sq] from run_list.txt (default 75.0)\n"
+       << "  --resistive-sq <MOhm/sq> Override Resistive_sq_MOhm [MOhm/sq] from run_list.txt (default 82.5)\n"
        << "  --resistive-d1 <mm>      Override Resistive_d1_mm [mm] from run_list.txt (default 0.050)\n"
        << "  --resistive-eps <val>    Override Resistive_eps_r1 from run_list.txt (default 3.5)\n"
-       << "  --resistive-hq <mm>      Override Resistive_hq_mm [mm] from run_list.txt (default 0.085)\n"
+       << "  --resistive-hq <mm>      Override Resistive_hq_mm [mm] from run_list.txt (default 0.103)\n"
+       << "  --crosstalk <0..0.25>    Nearest-neighbor inter-strip capacitive crosstalk fraction (default 0.0)\n"
        << "  --substrip-bins <N>      Sub-strip bins for resistive induction (1..32, default 8)\n"
-       << "  --ion-tail-mode <0|1>    Ion tail shape: 1 = exponential (default), 0 = boxcar\n"
+       << "  --ion-tail-mode <0|1|2>  Ion tail shape: 2 = box+exp (default), 1 = exponential, 0 = boxcar\n"
        << "  --it-length <ns>         Override IT_Length [ns] from run_list.txt\n"
+       << "  --it-box <ns>            Box plateau duration [ns] for --ion-tail-mode 2 (default 23.1 ns)\n"
+       << "  --it-tail <ns>           Exponential decay tau [ns] for --ion-tail-mode 2 (default 32.0 ns)\n"
        << "  --it-ratio <0..1>        Override IT_ratio from run_list.txt\n"
        << "  --gain-fctr <val>        Override GainFctr from run_list.txt\n"
+       << "  --det-gain <val>         Override DetGain from run_list.txt\n"
+       << "  --gain-slope <beta>      Scale HV log-gain slope around --gain-pivot: G' = G0 * (G/G0)^beta (default 1.0)\n"
+       << "  --gain-pivot <G0>        Pivot gain G0 for --gain-slope scaling (default <=0 = disabled)\n"
+       << "  --noise-fc <fC>          Override Noise_fC [fC] from run_list.txt\n"
+       << "  --apv-thr <val>          Override APV_thr factor from run_list.txt\n"
+       << "  --tiger-thr-e <fC>       Override TIGER_E_fC_thr [fC] from run_list.txt\n"
+       << "  --tiger-thr-t <fC>       Override TIGER_T_fC_thr [fC] from run_list.txt\n"
        << "  --space-diff <val>       Override SpaceDiffFctr from run_list.txt\n"
        << "  --drift-slope <ns/cm>    Override uRWELL drift time slope (default 100.0 ns/cm)\n"
        << "  --drift-gap <mm>         Override Drift_Gap [mm] from run_list.txt (default 6.0 mm)\n"
-       << "  --apv-sat <ADC>          Override APV25 saturation ceiling [ADC] (default 1970)\n"
+       << "  --apv-sat <ADC>          Override APV25 saturation ceiling [ADC] (default 2020)\n"
        << "  --t0-tpc <ns>            Override uTPC T0 [ns] (<0 = auto per setup/ASIC)\n"
        << "  --cluster-dt <ns>        Max time gap between consecutive hits in a cluster (default 250 ns; <=0 disables)\n";
 }
@@ -503,11 +538,21 @@ int main(int argc, char* argv[]){
       else if(arg == "--resistive-d1" || arg == "--riegler-d1"){ if(!need_val(arg)) return 1; g_override_res_d1 = stod(argv[++i]); }
       else if(arg == "--resistive-eps" || arg == "--riegler-eps"){ if(!need_val(arg)) return 1; g_override_res_eps = stod(argv[++i]); }
       else if(arg == "--resistive-hq" || arg == "--riegler-hq"){ if(!need_val(arg)) return 1; g_override_res_hq = stod(argv[++i]); }
+      else if(arg == "--crosstalk"){ if(!need_val(arg)) return 1; Capacitive_Crosstalk = stod(argv[++i]); if(Capacitive_Crosstalk < 0.0 || Capacitive_Crosstalk > 0.25){ cerr << "ERROR: --crosstalk must be in [0, 0.25]" << endl; return 1; } }
       else if(arg == "--substrip-bins"){ if(!need_val(arg)) return 1; Resistive_SubStrip_Bins = stoi(argv[++i]); }
       else if(arg == "--ion-tail-mode"){ if(!need_val(arg)) return 1; Ion_Tail_Mode = stoi(argv[++i]); }
       else if(arg == "--it-length"){ if(!need_val(arg)) return 1; g_override_it_length = stod(argv[++i]); }
+      else if(arg == "--it-box"){ if(!need_val(arg)) return 1; Ion_Tail_Box_ns = stod(argv[++i]); if(Ion_Tail_Box_ns < 0.0){ cerr << "ERROR: --it-box must be >= 0 ns" << endl; return 1; } }
+      else if(arg == "--it-tail"){ if(!need_val(arg)) return 1; Ion_Tail_Exp_ns = stod(argv[++i]); if(Ion_Tail_Exp_ns < 0.0){ cerr << "ERROR: --it-tail must be >= 0 ns" << endl; return 1; } }
       else if(arg == "--it-ratio"){ if(!need_val(arg)) return 1; g_override_it_ratio = stod(argv[++i]); }
       else if(arg == "--gain-fctr"){ if(!need_val(arg)) return 1; g_override_gain_fctr = stod(argv[++i]); }
+      else if(arg == "--det-gain"){ if(!need_val(arg)) return 1; g_override_det_gain = stod(argv[++i]); if(g_override_det_gain <= 0.0){ cerr << "ERROR: --det-gain must be > 0" << endl; return 1; } }
+      else if(arg == "--gain-slope"){ if(!need_val(arg)) return 1; g_override_gain_slope = stod(argv[++i]); if(g_override_gain_slope <= 0.0){ cerr << "ERROR: --gain-slope must be > 0" << endl; return 1; } }
+      else if(arg == "--gain-pivot"){ if(!need_val(arg)) return 1; g_override_gain_pivot = stod(argv[++i]); }
+      else if(arg == "--noise-fc"){ if(!need_val(arg)) return 1; g_override_noise_fc = stod(argv[++i]); if(g_override_noise_fc < 0.0){ cerr << "ERROR: --noise-fc must be >= 0" << endl; return 1; } }
+      else if(arg == "--apv-thr"){ if(!need_val(arg)) return 1; g_override_apv_thr = stod(argv[++i]); if(g_override_apv_thr < 0.0){ cerr << "ERROR: --apv-thr must be >= 0" << endl; return 1; } }
+      else if(arg == "--tiger-thr-e"){ if(!need_val(arg)) return 1; g_override_tiger_thr_e = stod(argv[++i]); if(g_override_tiger_thr_e < 0.0){ cerr << "ERROR: --tiger-thr-e must be >= 0" << endl; return 1; } }
+      else if(arg == "--tiger-thr-t"){ if(!need_val(arg)) return 1; g_override_tiger_thr_t = stod(argv[++i]); if(g_override_tiger_thr_t < 0.0){ cerr << "ERROR: --tiger-thr-t must be >= 0" << endl; return 1; } }
       else if(arg == "--space-diff"){ if(!need_val(arg)) return 1; g_override_space_diff = stod(argv[++i]); }
       else if(arg == "--drift-slope"){ if(!need_val(arg)) return 1; Drift_Time_Slope = stod(argv[++i]); }
       else if(arg == "--drift-gap"){ if(!need_val(arg)) return 1; g_override_drift_gap = stod(argv[++i]); if(g_override_drift_gap <= 0.0){ cerr << "ERROR: --drift-gap must be > 0 mm" << endl; return 1; } }

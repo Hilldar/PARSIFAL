@@ -353,10 +353,44 @@ namespace PARSIFAL2{
   }
 
   void Readout::Apply_Ion_Tail(double* arr, int len) const {
-    if(NO_Ion_Tail || len <= 0 || IT_Lenght <= 0.0) return;
+    if(NO_Ion_Tail || len <= 0) return;
+    const int mode = Get_Effective_Ion_Tail_Mode();
+    if(mode != 2 && IT_Lenght <= 0.0) return;
     const double ele_w = 1.0 - IT_ratio_fast_slow;
     std::vector<double> x_copy(arr + 1, arr + 1 + len);
-    if(Get_Effective_Ion_Tail_Mode() == 1 && !it_exp_weights.empty()){
+    if(mode == 2){
+      // Exact O(N) Box + Exponential ion tail: flat plateau [0, L_box-1] followed by
+      // continuous exponential decay exp(-(k - L_box + 1) / tau_tail) for K_exp bins.
+      const int L_box = std::max(0, static_cast<int>(std::lround(Ion_Tail_Box_ns)));
+      const double tau_tail = (Ion_Tail_Exp_ns > 0.0) ? Ion_Tail_Exp_ns : IT_Lenght;
+      if(L_box <= 0 && tau_tail <= 0.0) return;
+      const int K_exp = (tau_tail > 0.0)
+          ? std::min(std::max(1, len - L_box), std::max(1, static_cast<int>(6.0 * tau_tail + 1.0)))
+          : 0;
+      const double a  = (K_exp > 0) ? std::exp(-1.0 / tau_tail) : 0.0;
+      const double aK1 = (K_exp > 0) ? std::exp(-static_cast<double>(K_exp + 1) / tau_tail) : 0.0;
+      const double exp_sum = (K_exp > 0)
+          ? (a * (1.0 - std::exp(-static_cast<double>(K_exp) / tau_tail)) / (1.0 - a))
+          : 0.0;
+      const double norm_sum = static_cast<double>(L_box) + exp_sum;
+      if(norm_sum <= 0.0) return;
+      const double ion_scale = IT_ratio_fast_slow / norm_sum;
+      double b_acc = 0.0;
+      double e_acc = 0.0;
+      for(int t = 1; t <= len; t++){
+        const double xt = x_copy[t - 1];
+        if(L_box > 0){
+          const double x_box_old = (t > L_box) ? x_copy[t - 1 - L_box] : 0.0;
+          b_acc += xt - x_box_old;
+        }
+        if(K_exp > 0){
+          const double x_in  = (t > L_box) ? x_copy[t - 1 - L_box] : 0.0;
+          const double x_out = (t > L_box + K_exp) ? x_copy[t - 1 - L_box - K_exp] : 0.0;
+          e_acc = a * (e_acc + x_in) - aK1 * x_out;
+        }
+        arr[t] = ele_w * xt + ion_scale * (b_acc + e_acc);
+      }
+    } else if(mode == 1 && !it_exp_weights.empty()){
       const int K = static_cast<int>(it_exp_weights.size());
       const double a  = std::exp(-1.0 / IT_Lenght);
       const double aK = std::exp(-static_cast<double>(K) / IT_Lenght);

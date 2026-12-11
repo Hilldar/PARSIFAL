@@ -295,6 +295,43 @@ namespace PARSIFAL2{
           cur_buf_arr[it + n_ns_buffer] += res_arr[it] - res_arr[it - 1];
         }
       }
+      // Optional charge-conserving nearest-neighbor inter-strip capacitive crosstalk
+      if(Capacitive_Crosstalk > 0.0){
+        const double c_xt = Capacitive_Crosstalk;
+        std::vector<int> active_chs;
+        std::vector<std::vector<double>> cur_snap;
+        active_chs.reserve(16);
+        for(int ich = 0; ich < n_ch; ich++){
+          ElectronicChannel* ch = readout->Get_Channel(ich);
+          const int ctype = ch->Get_Type();
+          if(ctype != Xview && ctype != Yview) continue;
+          if(ch->Get_Histo_res()->GetMaximum() == 0) continue;
+          const double* arr = ch->Get_Histo_cur_buffer()->GetArray();
+          active_chs.push_back(ich);
+          cur_snap.emplace_back(arr + 1 + n_ns_buffer, arr + 1 + n_ns_buffer + n_ns);
+        }
+        for(size_t k = 0; k < active_chs.size(); k++){
+          const int ich = active_chs[k];
+          const int ctype = readout->Get_Channel(ich)->Get_Type();
+          const double* src = cur_snap[k].data();
+          double* dst_self = readout->Get_Channel(ich)->Get_Histo_cur_buffer()->GetArray();
+          int n_nbr = 0;
+          if(ich - 1 >= 0 && readout->Get_Channel(ich - 1)->Get_Type() == ctype){
+            double* dst_l = readout->Get_Channel(ich - 1)->Get_Histo_cur_buffer()->GetArray();
+            for(int it = 1; it <= n_ns; it++) dst_l[it + n_ns_buffer] += c_xt * src[it - 1];
+            ++n_nbr;
+          }
+          if(ich + 1 < n_ch && readout->Get_Channel(ich + 1)->Get_Type() == ctype){
+            double* dst_r = readout->Get_Channel(ich + 1)->Get_Histo_cur_buffer()->GetArray();
+            for(int it = 1; it <= n_ns; it++) dst_r[it + n_ns_buffer] += c_xt * src[it - 1];
+            ++n_nbr;
+          }
+          if(n_nbr > 0){
+            const double self_loss = static_cast<double>(n_nbr) * c_xt;
+            for(int it = 1; it <= n_ns; it++) dst_self[it + n_ns_buffer] -= self_loss * src[it - 1];
+          }
+        }
+      }
     }
     return;
   }
