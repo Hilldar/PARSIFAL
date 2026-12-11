@@ -16,11 +16,12 @@ PARSIFAL is a C++/ROOT parameterized Monte Carlo simulator for Micro-Pattern
 Gaseous Detectors (MPGDs), supporting:
   - Detectors : u-RWELL (Planar 1D, default), triple-GEM (Planar 2D), uRTube (R-Phi)
   - ASICs     : APV (0), TIGER (1), TORA (2)
-  - Pipeline  : Primary/secondary ionization -> electron drift & diffusion ->
-                detector gain -> fast/slow exponential ion-tail induction ->
-                exact Riegler (2016) multilayer resistive charge dispersion
-                (M = 8 sub-strip kernel) -> white noise with pre-t0 buffer ->
-                optional FFT bandpass filter -> shaper convolution ->
+  - Pipeline  : Primary/secondary ionization (with delta-ray range & Rutherford
+                tail) -> electron drift & Fick diffusion -> detector gain ->
+                fast/slow Box+Exp ion-tail induction -> exact Riegler (2016)
+                multilayer resistive charge dispersion (M = 8 sub-strip kernel) ->
+                calibrated Gaussian white noise with pre-t0 buffer -> optional
+                FFT bandpass filter -> O(N) IIR shaper convolution ->
                 saturation & digitization -> hit/cluster CC & uTPC reconstruction
   - Parallelism: OpenMP multi-threading (compiled with -O3 -fopenmp, optional NATIVE=1)
   - Full Guide : See PARSIFAL_GUIDE.md for the complete user & developer guide
@@ -124,26 +125,42 @@ RUNTIME CLI FLAGS & DEFAULT SWITCHES
       --plot-hits <0|1>          Save PDF/PNG waveforms for hits above threshold
       --plot-apv-qt <0|1>        Save APV average Q(t) waveforms (apv_Qi_0..7)
       --tora-shaper <1|3>        Select TORA shaper order (1 or 3, default 3)
-      --gaussian-noise <0|1>     Calibrated Gaussian noise on APV/TIGER (ON for TORA)
+      --tora-shaper-cc <0|1>     Opt-in TORA Bessel complex-pole shaper (default 0)
+      --tora-tot-charge <0|1>    Opt-in TORA ballistic linear-ToT charge (default 0)
+      --delta-rays <0|1>         Delta-ray range + Rutherford tail (default 1)
+      --delta-ray-max-e <N>      Max electrons in Rutherford tail (default 2000)
+      --microwell-pitch <mm>     Hexagonal micro-well grid pitch (default 0.140)
+      --tiger-thr-sigma <fC>     TIGER per-channel threshold dispersion (default 1.8)
+      --gaussian-noise <0|1>     Calibrated Gaussian noise on APV/TIGER (default 1)
       --recalib-noise <0|1>      Force recalibration ignoring noise_calib.txt cache
-      --resistive-sq <MOhm/sq>   DLC resistivity R_sq (default 75.0; alias --riegler-rsq)
+      --apv-clock-jitter <0|1>   Common-mode 25 ns APV25 clock jitter (default 0)
+      --resistive-sq <MOhm/sq>   DLC resistivity R_sq (default 82.5; alias --riegler-rsq)
       --resistive-d1 <mm>        Insulator thickness d1 (default 0.050; alias --riegler-d1)
       --resistive-eps <val>      Insulator permittivity eps_r1 (default 3.5; alias --riegler-eps)
-      --resistive-hq <mm>        Avalanche height h_q (default 0.085; alias --riegler-hq)
+      --resistive-hq <mm>        Avalanche height h_q (default 0.103; alias --riegler-hq)
+      --crosstalk <0..0.25>      Nearest-neighbor capacitive crosstalk (default 0.0)
       --substrip-bins <N>        Sub-strip quadrature bins (default 8)
-      --ion-tail-mode <0|1>      Ion tail shape: 1=exponential (default), 0=boxcar
+      --ion-tail-mode <0|1|2>    Ion tail: 2=box+exp (default), 1=exp, 0=boxcar
+      --it-box / --it-tail <ns>  Box+Exp ion-tail parameters (default 23.1 / 32.0 ns)
       --t0-tpc <ns>              Override uTPC T0 [ns] (<0 = auto per setup/ASIC)
-      --it-length / --it-ratio / --gain-fctr / --space-diff / --drift-slope /
-      --drift-gap / --apv-sat    Parameter overrides (see PARSIFAL_GUIDE.md)
+      --cluster-dt <ns>          Max time gap across dead-strip gaps (default 250 ns)
+      --it-length / --it-ratio / --gain-fctr / --det-gain / --gain-slope /
+      --gain-pivot / --noise-fc / --apv-thr / --tiger-thr-e / --tiger-thr-t /
+      --space-diff / --drift-slope / --drift-gap / --apv-sat
+                                 Parameter overrides (see PARSIFAL_GUIDE.md)
   - Default switches in src/Common/Common.h:
       NO_PrimaryIonization, NO_SecondaryIonization, NO_Gain, NO_Drift,
       NO_Resistive, NO_Readout, NO_Saturation, NO_Noise, NO_FFT,
       NO_Capacitive, NO_Hit, NO_Cluster, NO_uTPC_Correction, NO_Ion_Tail
       (set to false to enable the corresponding stage; true to bypass it),
-      fast_simulation (true recommended), Bfield, SEED, TORA_shaper_order (3),
-      Gaussian_Noise_APV_TIGER (false), Recalib_Noise (false),
-      TPC_min_hit (3), extra_gap_range (1.5 mm), T0_TPC_Override (-1.0 auto),
-      Print_Plot_Above_Thr (false by default), n_ns, n_ns_buffer.
+      GlobalOpt2 defaults (Resistive_sq_MOhm=82.5, Resistive_hq_mm=0.103,
+      Ion_Tail_Mode=2, Ion_Tail_Box_ns=23.1, Ion_Tail_Exp_ns=32.0,
+      TIGER_Thr_Sigma_fC=1.8, Enable_Delta_Rays=true, MicroWell_Pitch_mm=0.140,
+      Capacitive_Crosstalk=0.0), fast_simulation (true recommended), Bfield,
+      SEED, TORA_shaper_order (3), Gaussian_Noise_APV_TIGER (true),
+      APV_Clock_Jitter (false), Recalib_Noise (false), TPC_min_hit (3),
+      extra_gap_range (1.5 mm), T0_TPC_Override (-1.0 auto),
+      Cluster_Max_dT_ns (250.0 ns), Print_Plot_Above_Thr (false), n_ns, n_ns_buffer.
 
 OUTPUT FILES (data/<runID>/)
 ----------------------------
@@ -152,8 +169,9 @@ OUTPUT FILES (data/<runID>/)
   - info_sim_angle<deg>.txt   : Human-readable report with timestamps, runtime,
                                 decoded run_list.txt parameters, noise-only hit
                                 rate summary, and active runtime flags.
-  - summary.txt               : Reconstructed metrics (Angle, Qind MPV, Qread,
-                                RatioQ, Size, CCres, TPCres, T0res, Eff, Eff_TPC).
+  - summary.txt               : Reconstructed metrics (12 columns: Angle, Qind MPV,
+                                Qread, RatioQ, Size, CCres, TPCres, T0res, Eff,
+                                Eff_TPC, CCres_RMS, CCres_DG).
 
 KNOWN LIMITATIONS & FUTURE UPGRADES
 -----------------------------------

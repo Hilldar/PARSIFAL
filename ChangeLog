@@ -1,6 +1,18 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-11] - RF / AI (Promote GlobalOpt2 Multi-Parameter Tuning to Standard Default & New CLI Overrides)
+- `src/Common/Common.h`, `src/main/main_sim.C`, `src/Resistive/Resistive.C`: added 8 runtime CLI overrides (`--crosstalk <0..0.25>`, `--det-gain <val>`, `--gain-slope <beta>`, `--gain-pivot <G0>`, `--noise-fc <fC>`, `--apv-thr <val>`, `--tiger-thr-e <fC>`, `--tiger-thr-t <fC>`) and promoted the 14-parameter joint APV25 + TIGER global optimum (`GlobalOpt2`, keeping physical `SpaceDiffFctr = 1.0`, `Enable_Delta_Rays = true`, `Capacitive_Crosstalk = 0.0`) to standard defaults: `Resistive_sq_MOhm = 82.5`, `Resistive_hq_mm = 0.103`, `Ion_Tail_Box_ns = 23.1`, `Ion_Tail_Exp_ns = 32.0`, `TIGER_Thr_Sigma_fC = 1.8`.
+- `run_list.txt`: updated all 35 standard baseline runs (`10–24` TIGER, `30–39` APV25, `50–59` TORA) to `GlobalOpt2` (`GainFctr = 2.75`, `SpaceDiffFctr = 1`, `Resistive_sq_MOhm = 82.5`, `Resistive_hq_mm = 0.103`, `IT_ratio = 0.75`; APV25 `APV_thr = 0.77`, `Noise_fC = 0.5`; TIGER `TIGER_E/T_fC_thr = 6.4`, `Noise_fC = 0.7`, and HV-curve slope `beta = 0.97` around `G0 = 1150` yielding `DetGain = 163..8126`; `42` validated numeric runs, `0` errors).
+- Verified 500-event APV25 + TIGER HV scans against experimental data: joint loss reduced by `-50%` vs pre-optimization baseline (`18.88 -> 9.47`) and `-27%` vs `GlobalOpt` with `SpaceDiffFctr = 1.0` (`12.98 -> 9.47`); APV25 `S_RMSE = 0.126` (`S@670V = 5.69` vs `5.75` exp), `Q(t) RMSE = 0.0090` (`0 ns` shift, `Q2–4 = 0.0042`), `R_RMSE = 15.8 µm` (plateau `46.9–50.0 µm`); TIGER `Q_rel = 5.4%` (`>= 480 V`), `S_RMSE = 0.133` (`HVscan.C`), `S(Q) RMSE = 0.167`, `R_RMSE = 20.0 µm` (plateau `46.9–48.4 µm`), `E_RMSE = 0.046`.
+- Refreshed `tests/baseline.json` (`N=50`, 4 cases) and verified bit-for-bit OpenMP determinism (`--threads 1` and `--threads 2`).
+
+[2026-12-10] - RF / AI (Promote Garfield++ 3D Ab-Initio Box+Exp Ion Tail to Standard Default)
+- `src/Common/Common.h`, `src/Readout/Readout.C`, `src/main/main_sim.C`: implemented exact `O(N)` `Box + Exponential` ion tail (`--ion-tail-mode 2`, with `--it-box <ns>` and `--it-tail <ns>`) and promoted it to the standard default (`Ion_Tail_Mode = 2`, `Ion_Tail_Box_ns = 29.1 ns`, `Ion_Tail_Exp_ns = 21.7 ns`, fitted from 3D microscopic Garfield++ + Elmer µ-RWELL simulations in Ar/CO2/CF4 45/15/40 at 580 V, `R²(I) = 0.9875`, `RMSE(Q) = 0.0069`). Modes `1` (exponential) and `0` (boxcar) remain selectable via `--ion-tail-mode`.
+- `run_list.txt`: updated `IT_ratio` to `0.894` (Garfield++ 3D Ar/CO2/CF4) across all 35 standard APV25 (`30–39`), TIGER (`10–24`) and TORA (`50–59`) baseline runs (`42` validated numeric runs, `0` errors).
+- Verified 200-event ab-initio HV scans against experimental data: APV25 `Q(t)` `shift = 0 ns`, `RMSE_Qt = 0.0107` (`Q2–4 = 0.0060`), `Q_rel(9) = 5.12%`, `T0res = 6.9–8.0 ns`; TIGER `S(Q) RMSE = 0.144` (`-24%` vs exponential), `R_RMSE(dg) = 21.8 µm`.
+- Refreshed `tests/baseline.json` (`N=50`, 4 cases) and verified bit-for-bit OpenMP determinism (`--threads 1` and `--threads 2`).
+
 [2026-12-08] - RF / AI (Trim run_list.txt to Baseline Runs 0–59 & Merge to main)
 - `run_list.txt`: removed parametric scan blocks `>= 60` (`288` lines removed), leaving `42` validated baseline numeric runs (`0–1`, `10–24`, `30–39`, `40–43`, `50–59`).
 

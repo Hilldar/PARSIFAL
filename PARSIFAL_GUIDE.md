@@ -115,10 +115,10 @@ Every simulation run ID is defined by one row in `run_list.txt` containing **27 
 | `2` | `GainFctr` | float | Effective gain calibration factor applied to `DetGain` (overridable via `--gain-fctr`) |
 | `3` | `SpaceDiffFctr` | float | Transverse spatial diffusion scale (`1.0` = physical Garfield++ default; `--space-diff`) |
 | `4` | `TimeDiffFctr` | float | Longitudinal temporal diffusion scale (`1.0` = physical default) |
-| `5` | `Resistive_sq_MOhm` | M$\Omega$/sq | DLC surface resistivity $R_\square$ (`75.0` default; `--resistive-sq`) |
+| `5` | `Resistive_sq_MOhm` | M$\Omega$/sq | DLC surface resistivity $R_\square$ (`82.5` default; `--resistive-sq`) |
 | `6` | `Resistive_d1_mm` | mm | Insulator thickness $d_1$ between readout strips and DLC (`0.050` default; `--resistive-d1`) |
 | `7` | `Resistive_eps_r1` | float | Relative permittivity $\varepsilon_{r1}$ of insulator (`3.5` default; `--resistive-eps`) |
-| `8` | `Resistive_hq_mm` | mm | Effective avalanche height $h_q$ above DLC (`0.085` default; `--resistive-hq`) |
+| `8` | `Resistive_hq_mm` | mm | Effective avalanche height $h_q$ above DLC (`0.103` default; `--resistive-hq`) |
 | `9` | `DetGain` | float | Nominal mean avalanche gain $G_0$ (HV-dependent) |
 | `10` | `Noise_fC` | fC | White-noise ENC target (combined in quadrature with intrinsic electronics noise) |
 | `11` | `Thr_fC` | fC | General charge threshold (used by APV) |
@@ -169,18 +169,28 @@ If `angle_deg` is omitted, `Simulate` launches 7 angles (`0, 5, 7, 10, 15, 20, 3
 | `--delta-rays <0\|1>` | `1` | Delta-ray lateral range displacement (Kobetich–Katz/Sauli + Bragg profile) and Rutherford tail beyond `n = 200` (`0` disables) |
 | `--delta-ray-max-e <N>` | `2000` | Upper electron cutoff of the extended Rutherford delta-ray tail when `--delta-rays 1` (`<= 200` disables extension) |
 | `--microwell-pitch <mm>` | `0.140` | 2D hexagonal micro-well grid snapping on $\mu$-RWELL (`0.0` disables; physical default `0.140` mm) |
-| `--tiger-thr-sigma <fC>` | `1.0` | Deterministic per-channel Gaussian threshold dispersion on TIGER E/T branches (`0.0` disables; physical default `1.0` fC) |
+| `--tiger-thr-sigma <fC>` | `1.8` | Deterministic per-channel Gaussian threshold dispersion on TIGER E/T branches (`0.0` disables; GlobalOpt2 default `1.8` fC) |
 | `--gaussian-noise <0\|1>` | `1` | Enable calibrated i.i.d. Gaussian white noise on APV/TIGER (default ON; always ON for TORA) |
 | `--recalib-noise <0\|1>` | `0` | Force noise recalibration ignoring `src/Electronics/noise_calib.txt` cache |
-| `--resistive-sq <MOhm/sq>` | `run_list.txt` | Override DLC surface resistivity `Resistive_sq_MOhm` (alias `--riegler-rsq`) |
-| `--resistive-d1 <mm>` | `run_list.txt` | Override insulator thickness `Resistive_d1_mm` (alias `--riegler-d1`) |
-| `--resistive-eps <val>` | `run_list.txt` | Override insulator permittivity `Resistive_eps_r1` (alias `--riegler-eps`) |
-| `--resistive-hq <mm>` | `run_list.txt` | Override avalanche height `Resistive_hq_mm` (alias `--riegler-hq`) |
+| `--resistive-sq <MOhm/sq>` | `run_list.txt` | Override DLC surface resistivity `Resistive_sq_MOhm` (`82.5` default; alias `--riegler-rsq`) |
+| `--resistive-d1 <mm>` | `run_list.txt` | Override insulator thickness `Resistive_d1_mm` (`0.050` default; alias `--riegler-d1`) |
+| `--resistive-eps <val>` | `run_list.txt` | Override insulator permittivity `Resistive_eps_r1` (`3.5` default; alias `--riegler-eps`) |
+| `--resistive-hq <mm>` | `run_list.txt` | Override avalanche height `Resistive_hq_mm` (`0.103` default; alias `--riegler-hq`) |
+| `--crosstalk <0..0.25>` | `0.0` | Linear nearest-neighbor inter-strip capacitive crosstalk fraction (`0.0` = OFF) |
 | `--substrip-bins <N>` | `8` | Sub-strip quadrature bins $M \in [1, 32]$ for exact intra-strip offset induction |
-| `--ion-tail-mode <0\|1>` | `1` | Ion tail shape: `1` = exponential (standard), `0` = uniform boxcar |
-| `--it-length <ns>` | `run_list.txt` | Override ion tail length `IT_Length` |
-| `--it-ratio <0..1>` | `run_list.txt` | Override slow/total charge ratio `IT_ratio` |
-| `--gain-fctr <val>` | `run_list.txt` | Override `GainFctr` |
+| `--ion-tail-mode <0\|1\|2>` | `2` | Ion tail shape: `2` = box+exp (standard, Garfield++ Ar/CO₂/CF₄ + GlobalOpt2), `1` = exponential, `0` = uniform boxcar |
+| `--it-length <ns>` | `run_list.txt` | Override ion tail length `IT_Length` (modes `0` and `1`) |
+| `--it-box <ns>` | `23.1` | Box plateau duration $t_{\text{box}}$ [ns] for `--ion-tail-mode 2` |
+| `--it-tail <ns>` | `32.0` | Exponential decay $\tau_{\text{tail}}$ [ns] for `--ion-tail-mode 2` |
+| `--it-ratio <0..1>` | `run_list.txt` | Override slow/total charge ratio `IT_ratio` (`0.75` on baseline APV/TIGER/TORA runs) |
+| `--gain-fctr <val>` | `run_list.txt` | Override `GainFctr` (`2.75` on baseline runs) |
+| `--det-gain <val>` | `run_list.txt` | Override nominal mean detector gain `DetGain` |
+| `--gain-slope <beta>` | `1.0` | Scale HV log-gain slope around `--gain-pivot`: $G' = G_0 (G / G_0)^{\beta}$ |
+| `--gain-pivot <G0>` | `-1.0` | Pivot gain $G_0$ for `--gain-slope` scaling (`<= 0` disables) |
+| `--noise-fc <fC>` | `run_list.txt` | Override input white noise `Noise_fC` [fC] |
+| `--apv-thr <val>` | `run_list.txt` | Override APV25 threshold multiplier `APV_thr` (`0.77` on baseline runs) |
+| `--tiger-thr-e <fC>` | `run_list.txt` | Override TIGER E-branch threshold `TIGER_E_fC_thr` [fC] (`6.4` on baseline runs) |
+| `--tiger-thr-t <fC>` | `run_list.txt` | Override TIGER T-branch threshold `TIGER_T_fC_thr` [fC] (`6.4` on baseline runs) |
 | `--space-diff <val>` | `run_list.txt` | Override `SpaceDiffFctr` |
 | `--drift-slope <ns/cm>` | `100.0` | Override $\mu$-RWELL drift-time slope `TemporalShiftDrift[1]` |
 | `--drift-gap <mm>` | `run_list.txt` | Override gas drift gap thickness $d_2$ (`> 0`) |
@@ -319,7 +329,7 @@ PARSIFAL implements the exact quasi-static multilayer electromagnetic solution o
 - **Standard physical defaults (`Common.h`):** $d_1 = 0.050\text{ mm}$, $\varepsilon_{r1} = 3.5$, $h_q = 0.085\text{ mm}$, $R_\square = 75.0\text{ M}\Omega/\square$, $M = 8$.
 
 ### 8.5 Ion Tail & Frontend ASIC Readout (`src/Readout/`)
-1. **Induced Current Deposition (`Induce_on_channel`):** Splits each avalanche charge into a prompt electron fraction $(1 - f_{\text{ion}})$ and a slow ion tail fraction $f_{\text{ion}} = \texttt{IT\_ratio}$ distributed over `IT_Length` using an **exponential** decay (`Ion_Tail_Mode = 1`, standard) or uniform boxcar (`0`).
+1. **Induced Current Deposition (`Induce_on_channel`):** Splits each avalanche charge into a prompt electron fraction $(1 - f_{\text{ion}})$ and a slow ion tail fraction $f_{\text{ion}} = \texttt{IT\_ratio}$ (`0.894` standard from Garfield++ 3D Ar/CO₂/CF₄) convolved in exact $O(N)$ using **Box + Exponential** (`Ion_Tail_Mode = 2`, standard, $t_{\text{box}} = 29.1\text{ ns}$, $\tau_{\text{tail}} = 21.7\text{ ns}$), exponential (`1`), or uniform boxcar (`0`).
 2. **Electronic Noise (`Background` & Calibration):** Per-channel thread-local `TRandom3` supports calibrated i.i.d. Gaussian white noise with toy-MC validation, read-only in-situ empty-channel ENC checks, and a `flock`-safe persistent cache in `src/Electronics/noise_calib.txt` (always ON for TORA; default ON for APV/TIGER, disable with `--gaussian-noise 0` to revert to the legacy 50-sinusoid trigonometric recurrence). Noise-only fired strips are tracked (`channel_noise_only_hit`, `n_noise_hits`) and summarized as unbiased per-strip and total detector noise rates in `info_sim_angle<deg>.txt`.
 3. **Shaper Convolution (`Integration`):** Precomputes the ASIC impulse response kernel once per call, truncates negligible tails (`< 1e-6 * k_max`), and convolves using `__restrict__` contiguous `Waveform` buffers:
    - **APV25 (`Electronics = 0`):** CR-RC shaper ($\tau = 50\text{ ns}$), 25 ns sampling (27 time bins), per-channel saturation at `saturation_APV = 2020 ± 90 ADC` (`--apv-sat`), charge from peak sample (or 3-sample sum), time from rising-edge C++ Levenberg-Marquardt Fermi-Dirac fit (`Measure_Time_APV`, executed before saturation clipping only on channels above threshold `APV_thr * APV_ped`; optional 25 ns clock-phase jitter controlled by `--apv-clock-jitter`, default OFF).
@@ -345,7 +355,7 @@ PARSIFAL implements the exact quasi-static multilayer electromagnetic solution o
 
 | File | Classes / Scope | Key Symbols & Responsibilities |
 |---|---|---|
-| `Common.h` | `namespace PARSIFAL2` | Compile-time & runtime `inline` parameters: `SEED`, time window (`n_ns`, `n_ns_buffer`), view enums (`Xview=1`, `Yview=2`, `Phiview=3`), ASIC codes (`APV=0`, `TIGER=1`, `TORA=2`), physics toggles (`Bfield`, `NO_Noise`, `NO_Saturation`, `NO_FFT`, `NO_Ion_Tail`, `NO_Resistive`, `NO_Capacitive`), resistive defaults (`Resistive_sq_MOhm=75.0`, `Resistive_d1_mm=0.050`, `Resistive_eps_r1=3.5`, `Resistive_hq_mm=0.085`), `Resistive_SubStrip_Bins=8`, `TORA_shaper_order=3`, `Gaussian_Noise_APV_TIGER=true`, `APV_Clock_Jitter=false`, `Recalib_Noise=false`, `Ion_Tail_Mode=1`, `Drift_Time_Slope=100.0`, `T0_TPC_Override=-1.0`, `TPC_min_hit=3`, `extra_gap_range=1.5`, `saturation_APV=2020`, and validated getters `Get_Effective_SubStrip_Bins()`, `Get_Effective_Ion_Tail_Mode()`, `Get_Effective_Drift_Time_Slope()`. |
+| `Common.h` | `namespace PARSIFAL2` | Compile-time & runtime `inline` parameters: `SEED`, time window (`n_ns`, `n_ns_buffer`), view enums (`Xview=1`, `Yview=2`, `Phiview=3`), ASIC codes (`APV=0`, `TIGER=1`, `TORA=2`), physics toggles (`Bfield`, `NO_Noise`, `NO_Saturation`, `NO_FFT`, `NO_Ion_Tail`, `NO_Resistive`, `NO_Capacitive`), resistive defaults (`Resistive_sq_MOhm=75.0`, `Resistive_d1_mm=0.050`, `Resistive_eps_r1=3.5`, `Resistive_hq_mm=0.085`), `Resistive_SubStrip_Bins=8`, `TORA_shaper_order=3`, `Gaussian_Noise_APV_TIGER=true`, `APV_Clock_Jitter=false`, `Recalib_Noise=false`, `Ion_Tail_Mode=2`, `Ion_Tail_Box_ns=29.1`, `Ion_Tail_Exp_ns=21.7`, `Drift_Time_Slope=100.0`, `T0_TPC_Override=-1.0`, `TPC_min_hit=3`, `extra_gap_range=1.5`, `saturation_APV=2020`, and validated getters `Get_Effective_SubStrip_Bins()`, `Get_Effective_Ion_Tail_Mode()`, `Get_Effective_Drift_Time_Slope()`. |
 | `ElectronicChannel.h` | `Waveform`, `ElectronicChannel` | **`Waveform`:** lightweight contiguous `std::vector<double>` replacing heap `TH1D*` with 1-based ROOT-compatible indexing (`GetNbinsX`, `GetArray`, `Reset`, `Get/Set/AddBinContent`, `FindBin`, `Fill`, `GetMaximum/Minimum/MaximumBin`, `Add`, `ToTH1D`).<br>**`ElectronicChannel`:** stores 13 per-strip `Waveform` stages (`raw`, `res`, `cur_buffer`, `cur`, `int`, `apv`, `tigE`, `tigT`, `tora`, etc.) plus `M` sub-strip `raw_sub` buffers with 32-bit `sub_active_mask` (`Fill_Time`, `Fill_Time_Sub`, `Reset`, `Reset_Time`, `Print_Time`, `Print_Time_APV/TIGER/TORA`). |
 | `Position.h` | `Position` | 4D spacetime point `(x, y, z, t)` with getters/setters and utility distance methods. |
 | `Primary.h` | `Primary` | Primary ionization cluster (`Position`, cluster ID, number of secondary electrons). |

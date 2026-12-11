@@ -25,7 +25,7 @@ For the licensing terms see `$PARSIFAL/LICENSE` (GNU GPLv3).
   1. Primary & secondary ionization (`Ionization`, Garfield++-parametrized gas mixtures: `Ar:iC4H10 90:10` and `Ar:CO2:CF4 45:15:40`).
   2. Electron drift and spatial/temporal diffusion (`ElectronDrift`).
   3. Gas multiplication (`DetectorGain`, Polya/histogram sampling).
-  4. Fast (electron) + slow exponential ion-tail signal induction and exact multilayer resistive charge dispersion (`Resistive`: **W. Riegler, JINST 11 (2016) P11002** with bitmask-gated `M = 8` sub-strip integration).
+  4. Fast (electron) + slow `Box + Exponential` ion-tail signal induction (`Ion_Tail_Mode = 2`) and exact multilayer resistive charge dispersion (`Resistive`: **W. Riegler, JINST 11 (2016) P11002** with bitmask-gated `M = 8` sub-strip integration).
   5. White noise with pre-$t_0$ buffer, optional FFT bandpass filtering, shaper convolution, saturation, and digitization (`Readout`).
   6. Hit finding and 1D clustering with Charge Centroid (CC) and µTPC reconstruction (`Reconstruction`).
 - **Parallelism:** OpenMP multi-threading (`-O3 -fopenmp`, optional `NATIVE=1` for `-march=native`).
@@ -124,8 +124,8 @@ Each numeric row in `run_list.txt` specifies a **27-column** run configuration:
 ### Runtime CLI Flags & Simulation Switches
 
 - **Runtime CLI options** (`./bin/Simulate <runID> <angle> [options]`):
-  `--seed <U>`, `--nevents <N>`, `--bfield <0|1>`, `--no-noise <0|1>`, `--no-sat <0|1>`, `--no-fft <0|1>`, `--plot-hits <0|1>`, `--plot-apv-qt <0|1>`, `--tora-shaper <1|3>`, `--tora-shaper-cc <0|1>`, `--tora-tot-charge <0|1>`, `--delta-rays <0|1>`, `--delta-ray-max-e <N>`, `--microwell-pitch <mm>`, `--tiger-thr-sigma <fC>`, `--gaussian-noise <0|1>`, `--recalib-noise <0|1>`, `--resistive-sq <MOhm/sq>`, `--resistive-d1 <mm>`, `--resistive-eps <val>`, `--resistive-hq <mm>` (aliases `--riegler-*`), `--substrip-bins <N>`, `--ion-tail-mode <0|1>`, `--it-length <ns>`, `--it-ratio <0..1>`, `--gain-fctr <val>`, `--space-diff <val>`, `--drift-slope <ns/cm>`, `--drift-gap <mm>`, `--apv-sat <ADC>`, `--t0-tpc <ns>`, `--cluster-dt <ns>`.
-- **Default switches (`src/Common/Common.h`):** stage bypass flags `NO_PrimaryIonization`, `NO_SecondaryIonization`, `NO_Gain`, `NO_Drift`, `NO_Resistive`, `NO_Readout`, `NO_Saturation`, `NO_Noise`, `NO_FFT`, `NO_Capacitive`, `NO_Hit`, `NO_Cluster`, `NO_uTPC_Correction`, `NO_Ion_Tail` (`false` = active, `true` = bypassed), resistive defaults (`Resistive_sq_MOhm = 75.0`, `Resistive_d1_mm = 0.050`, `Resistive_eps_r1 = 3.5`, `Resistive_hq_mm = 0.085`, `Resistive_SubStrip_Bins = 8`, `Ion_Tail_Mode = 1`, `Drift_Time_Slope = 100.0`), reconstruction defaults (`TPC_min_hit = 3`, `extra_gap_range = 1.5`, `T0_TPC_Override = -1.0` auto), `TORA_shaper_order = 3`, `Gaussian_Noise_APV_TIGER = true`, `Recalib_Noise = false`, `fast_simulation`, `Bfield`, `SEED`, `Print_Plot_Above_Thr` (`false` by default), `n_ns`, `n_ns_buffer`.
+  `--seed <U>`, `--nevents <N>`, `--bfield <0|1>`, `--no-noise <0|1>`, `--no-sat <0|1>`, `--no-fft <0|1>`, `--plot-hits <0|1>`, `--plot-apv-qt <0|1>`, `--tora-shaper <1|3>`, `--tora-shaper-cc <0|1>`, `--tora-tot-charge <0|1>`, `--delta-rays <0|1>`, `--delta-ray-max-e <N>`, `--microwell-pitch <mm>`, `--tiger-thr-sigma <fC>`, `--gaussian-noise <0|1>`, `--recalib-noise <0|1>`, `--apv-clock-jitter <0|1>`, `--resistive-sq <MOhm/sq>`, `--resistive-d1 <mm>`, `--resistive-eps <val>`, `--resistive-hq <mm>` (aliases `--riegler-*`), `--crosstalk <0..0.25>`, `--substrip-bins <N>`, `--ion-tail-mode <0|1|2>`, `--it-length <ns>`, `--it-box <ns>`, `--it-tail <ns>`, `--it-ratio <0..1>`, `--gain-fctr <val>`, `--det-gain <val>`, `--gain-slope <beta>`, `--gain-pivot <G0>`, `--noise-fc <fC>`, `--apv-thr <val>`, `--tiger-thr-e <fC>`, `--tiger-thr-t <fC>`, `--space-diff <val>`, `--drift-slope <ns/cm>`, `--drift-gap <mm>`, `--apv-sat <ADC>`, `--t0-tpc <ns>`, `--cluster-dt <ns>`.
+- **Default switches (`src/Common/Common.h`):** stage bypass flags `NO_PrimaryIonization`, `NO_SecondaryIonization`, `NO_Gain`, `NO_Drift`, `NO_Resistive`, `NO_Readout`, `NO_Saturation`, `NO_Noise`, `NO_FFT`, `NO_Capacitive`, `NO_Hit`, `NO_Cluster`, `NO_uTPC_Correction`, `NO_Ion_Tail` (`false` = active, `true` = bypassed), `GlobalOpt2` resistive & ion-tail defaults (`Resistive_sq_MOhm = 82.5`, `Resistive_d1_mm = 0.050`, `Resistive_eps_r1 = 3.5`, `Resistive_hq_mm = 0.103`, `Capacitive_Crosstalk = 0.0`, `Resistive_SubStrip_Bins = 8`, `Ion_Tail_Mode = 2` box+exp with `Ion_Tail_Box_ns = 23.1` and `Ion_Tail_Exp_ns = 32.0`, `Drift_Time_Slope = 100.0`), physics & ASIC defaults (`Enable_Delta_Rays = true`, `MicroWell_Pitch_mm = 0.140`, `TIGER_Thr_Sigma_fC = 1.8`, `TORA_shaper_order = 3`, `Gaussian_Noise_APV_TIGER = true`, `APV_Clock_Jitter = false`, `Recalib_Noise = false`), reconstruction defaults (`TPC_min_hit = 3`, `extra_gap_range = 1.5`, `T0_TPC_Override = -1.0` auto, `Cluster_Max_dT_ns = 250.0`), `fast_simulation`, `Bfield`, `SEED`, `Print_Plot_Above_Thr` (`false` by default), `n_ns`, `n_ns_buffer`.
 
 ## Output Files (`data/<runID>/`)
 
@@ -143,6 +143,17 @@ Each numeric row in `run_list.txt` specifies a **27-column** run configuration:
 ---
 
 ## ChangeLog
+
+### 2026-12-11
+- **Promote `GlobalOpt2` Multi-Parameter Tuning to Standard Default & New CLI Overrides:**
+  - Added 8 CLI overrides (`--crosstalk`, `--det-gain`, `--gain-slope`, `--gain-pivot`, `--noise-fc`, `--apv-thr`, `--tiger-thr-e`, `--tiger-thr-t`) in `Common.h` / `main_sim.C` / `Resistive.C`.
+  - Promoted the 14-parameter joint APV25 + TIGER optimum (`GlobalOpt2`, keeping physical `SpaceDiffFctr = 1.0`, `Enable_Delta_Rays = true`, `Capacitive_Crosstalk = 0.0`) to standard defaults: `Resistive_sq_MOhm = 82.5`, `Resistive_hq_mm = 0.103`, `Ion_Tail_Box_ns = 23.1`, `Ion_Tail_Exp_ns = 32.0`, `TIGER_Thr_Sigma_fC = 1.8`.
+  - Updated all 35 standard baseline runs (`10–24`, `30–39`, `50–59`) in `run_list.txt` (`GainFctr = 2.75`, `SpaceDiffFctr = 1`, `Resistive_sq_MOhm = 82.5`, `Resistive_hq_mm = 0.103`, `IT_ratio = 0.75`; APV `APV_thr = 0.77`, `Noise_fC = 0.5`; TIGER `thr = 6.4 fC`, `Noise_fC = 0.7`, HV slope `beta = 0.97` around `G0 = 1150`).
+  - Verified 500-event APV25 + TIGER HV scans (`Loss`: `18.88 -> 9.47`, `-50%`; APV `S_RMSE = 0.126`, `Q(t) RMSE = 0.0090`, `R_RMSE = 15.8 µm`; TIGER `Q_rel = 5.4%`, `S_RMSE = 0.133`, `S(Q) RMSE = 0.167`, `R_RMSE = 20.0 µm`) and refreshed `tests/baseline.json` (deterministic on `--threads 1` and `--threads 2`).
+
+### 2026-12-10
+- **Promote Garfield++ 3D Ab-Initio `Box + Exp` Ion Tail to Standard Default:**
+  - Implemented exact `O(N)` `Box + Exponential` ion tail (`Ion_Tail_Mode = 2`, `--it-box`, `--it-tail`) fitted from 3D Garfield++ + Elmer µ-RWELL simulations in Ar/CO2/CF4 (45/15/40) and promoted it to standard default (modes `1` exponential and `0` boxcar remain selectable).
 
 ### 2026-12-08
 - **Trim `run_list.txt` to Baseline Runs (`0–59`) & Merge to `main`:** removed parametric scan blocks `>= 60` (`42` validated baseline numeric runs retained).
