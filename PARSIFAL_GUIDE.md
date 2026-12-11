@@ -45,6 +45,7 @@ Parsifal/
 ├── data/<runID>/            # Output ROOT files, summary.txt, and info_sim_angle<deg>.txt
 ├── pdf/                     # Generated PDF/PNG plots
 ├── tests/                   # Deterministic regression suite (regression_test.sh, baseline.json)
+├── tools/                   # Interactive utilities (run_list_gui.py PyQt5 run/scan generator)
 └── src/
     ├── Common/              # Global flags (Common.h), Waveform, ElectronicChannel, data structs
     ├── Geometry/            # Detector geometry definitions (Planar1D, Planar2D, RPhi)
@@ -204,15 +205,58 @@ If `angle_deg` is omitted, `Simulate` launches 7 angles (`0, 5, 7, 10, 15, 20, 3
 Reads `data/<runID>/run_angle<deg>.root` (or `$PARSIFAL_data/<runID>/...`), fits charge, residual, and fastest-hit `cluster1d_time0` distributions (plus a diagnostic double Fermi-Dirac boxcar fit to `hit_time` printed to stdout), and writes summary metrics to `data/<runID>/summary.txt` (creating/overwriting the file when called on a single angle, or aggregating all 7 default angles when `angle_deg` is omitted).
 
 ### `./PARSIFAL.sh <flag> [runID] [angle]`
-Convenience shell wrapper (`getopts "MmethSAO"`):
+Convenience shell wrapper (`getopts "MmethgTsvuSAO"`):
 - `-m` — incremental build (`make`)
 - `-M` — full clean rebuild (`make clean all`)
-- `-t` — run deterministic 3-ASIC regression test (`bash tests/regression_test.sh`)
+- `-t` — run deterministic 3-ASIC regression test (`bash tests/regression_test.sh`, 2 OpenMP threads)
+- `-T` — run full verification suite (`run_list.txt` validation + OpenMP 1T/2T regression + 1-event 3-ASIC smoke test)
+- `-s` — run 1-event 3-ASIC smoke test (runs `0` APV, `1` TIGER, `2` TORA at `0°`)
+- `-v` — validate `run_list.txt` 27-column schema and duplicate Run IDs
+- `-u` — update deterministic regression baseline (`tests/baseline.json`)
+- `-g` — open the interactive PyQt5 `run_list.txt` GUI (`python3 tools/run_list_gui.py`)
 - `-h` — print wrapper usage help
 - `-e` — print sanity message (`"Hello world"`)
 - `-S <runID> [angle]` — archive any old `pdf/Event_*_Channel_*.{pdf,png}` debug plots and run `Simulate` + `Analysis` for `<runID>` at `[angle]`
 - `-A <runID>` — run `Analysis` on `<runID>` and print `summary.txt` (12 columns including `Eff_TPC`, `CCres_RMS`, and `CCres_DG`)
 - `-O <runID> <angle>` — open `data/<runID>/run_angle<angle>.root` in ROOT
+
+### Using the Automated Tests (`PARSIFAL.sh` & `tests/`)
+PARSIFAL provides a multi-level automated verification suite accessible directly through `PARSIFAL.sh` (or `make test` / `tests/regression_test.sh`):
+
+```bash
+# 1. Fast schema & duplicate-ID check on run_list.txt (no ROOT required)
+./PARSIFAL.sh -v
+
+# 2. 1-event sanity smoke test across APV (0), TIGER (1), and TORA (2) at 0 deg
+./PARSIFAL.sh -s
+
+# 3. Deterministic 3-ASIC regression test against tests/baseline.json (50 evt/case, 2 threads)
+./PARSIFAL.sh -t
+# equivalent: make test  |  bash tests/regression_test.sh
+
+# 4. Full pre-commit verification suite (run_list validate + OpenMP 1T & 2T bit-for-bit regression + 3-ASIC smoke)
+./PARSIFAL.sh -T
+
+# 5. Refresh tests/baseline.json ONLY after an intentional, validated physics change
+./PARSIFAL.sh -u
+```
+
+All regression runs execute in an isolated temporary directory (`tests/tmp_data`, automatically cleaned up unless `--keep-tmp` is passed to `tests/regression_test.sh`) so production `data/<runID>/` outputs are never overwritten. For custom seed/event/thread checks, invoke `tests/regression_test.sh` directly with `--seed <U> --nevents <N> --threads <T>`.
+
+### Using the Interactive `run_list.txt` GUI (`tools/run_list_gui.py`)
+To inspect **all** PARSIFAL parameters and generate a new single run or multi-run parameter scan without manual column-counting errors, launch the PyQt5 desktop GUI:
+
+```bash
+./PARSIFAL.sh -g
+# equivalent: python3 tools/run_list_gui.py
+```
+
+Key workflow and features:
+1. **Physics-Organized Tabs (9 tabs):** parameters are grouped into *Generale & Geometria*, *Ionizzazione*, *Deriva Elettroni*, *Amplificazione & Coda Ionica*, *Strato Resistivo*, *Elettronica & Rumore* (with dedicated APV25/TIGER/TORA panels highlighting the active ASIC), *Ricostruzione*, *Generatore Scan*, and *Riepilogo Tutte le Variabili*.
+2. **Parameter Origin Badges:** each parameter is tagged as **`run_list`** (editable, written into the 27-column `run_list.txt`), **`CLI`** (runtime override from `src/main/main_sim.C` / `src/Common/Common.h`, automatically appended to the generated launch command when changed from default), or **`Modello`** (read-only compiled physics/ASIC constant for complete reference).
+3. **Templates & Free IDs:** load all 27 parameters from any existing run in `run_list.txt` (including one-click buttons for `APV (30)`, `TIGER (10)`, and `TORA (50)`) and click **Prossimo Run ID libero** to pick an unused ID block.
+4. **Single Run vs. Scan Generator:** switch between *Singolo Run* and *Nuovo Scan* to sweep any `run_list.txt` column using built-in presets (APV/TORA 10-point HV, TIGER 15-point HV, Drift Gap, Strip Pitch, DLC resistivity, Noise), linear/logarithmic/custom value lists, and an optional second coupled column.
+5. **Live Validation & Export:** the bottom panel previews the aligned 27-column lines and ready-to-run `./bin/Simulate` or `run_scan.sh` command, blocks duplicate Run IDs or invalid `Drift_Gap <= 0`, and safely appends the validated block to `run_list.txt`.
 
 ## 6. Outputs, ROOT NTuple Structure & Official Plotting
 

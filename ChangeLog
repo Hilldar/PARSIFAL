@@ -1,6 +1,11 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-11] - RF / AI (PyQt5 run_list.txt GUI Generator & Expanded PARSIFAL.sh Test Suite)
+- `tools/run_list_gui.py`: added PyQt5 desktop GUI organized into 9 tabs (General & Geometry, Ionization, Electron Drift, Amplification & Ion Tail, Resistive Layer, Electronics & Noise, Reconstruction, Scan Generator, All-Variables Summary) showing all `run_list.txt`, CLI/`Common.h`, and compiled model parameters, with existing-run template loading, Single Run and multi-run Scan generation (presets, linear/log/custom, 2-column coupled sweeps), live schema/duplicate validation, CLI command generation, and safe append to `run_list.txt`.
+- `PARSIFAL.sh`: added `-g` (launch `tools/run_list_gui.py`), `-T` (full verification suite: `run_list.txt` validation + OpenMP 1T/2T regression + 3-ASIC 1-event smoke test), `-s` (1-event 3-ASIC smoke test), `-v` (`run_list.txt` schema/duplicate validation), and `-u` (refresh `tests/baseline.json`).
+- `PARSIFAL_GUIDE.md`, `README.md`, `README`: documented the new `PARSIFAL.sh` flags and added dedicated user sections for running automated tests and using the `run_list.txt` GUI.
+
 [2026-12-11] - RF / AI (Promote GlobalOpt2 Multi-Parameter Tuning to Standard Default & New CLI Overrides)
 - `src/Common/Common.h`, `src/main/main_sim.C`, `src/Resistive/Resistive.C`: added 8 runtime CLI overrides (`--crosstalk <0..0.25>`, `--det-gain <val>`, `--gain-slope <beta>`, `--gain-pivot <G0>`, `--noise-fc <fC>`, `--apv-thr <val>`, `--tiger-thr-e <fC>`, `--tiger-thr-t <fC>`) and promoted the 14-parameter joint APV25 + TIGER global optimum (`GlobalOpt2`, keeping physical `SpaceDiffFctr = 1.0`, `Enable_Delta_Rays = true`, `Capacitive_Crosstalk = 0.0`) to standard defaults: `Resistive_sq_MOhm = 82.5`, `Resistive_hq_mm = 0.103`, `Ion_Tail_Box_ns = 23.1`, `Ion_Tail_Exp_ns = 32.0`, `TIGER_Thr_Sigma_fC = 1.8`.
 - `run_list.txt`: updated all 35 standard baseline runs (`10–24` TIGER, `30–39` APV25, `50–59` TORA) to `GlobalOpt2` (`GainFctr = 2.75`, `SpaceDiffFctr = 1`, `Resistive_sq_MOhm = 82.5`, `Resistive_hq_mm = 0.103`, `IT_ratio = 0.75`; APV25 `APV_thr = 0.77`, `Noise_fC = 0.5`; TIGER `TIGER_E/T_fC_thr = 6.4`, `Noise_fC = 0.7`, and HV-curve slope `beta = 0.97` around `G0 = 1150` yielding `DetGain = 163..8126`; `42` validated numeric runs, `0` errors).

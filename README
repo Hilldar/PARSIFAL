@@ -71,8 +71,13 @@ HOWTO (BUILD & RUN)
   9) Run analysis only or open output ROOT file:
        parsifal -A <runID> [angle]
        parsifal -O <runID> <angle>
-  10) Run deterministic 3-ASIC regression test suite (APV, TIGER, TORA):
-       make test   (or: bash tests/regression_test.sh)
+  10) Run automated tests or open the run_list.txt GUI:
+       parsifal -t   (deterministic 3-ASIC regression test; or: make test)
+       parsifal -T   (full suite: run_list validate + OpenMP 1T/2T regression + 3-ASIC smoke)
+       parsifal -s   (1-event 3-ASIC smoke test: runs 0, 1, 2 at 0 deg)
+       parsifal -v   (validate run_list.txt schema and duplicate IDs)
+       parsifal -u   (refresh tests/baseline.json after intentional physics changes)
+       parsifal -g   (open PyQt5 run_list.txt GUI: python3 tools/run_list_gui.py)
   11) Produce HV scan comparison plots (11/14 pages) against experimental data:
        root -l -b -q 'src/Plot/HVscan.C("APV", "30-39:Riegler Standard", "APV_std")'
        root -l -b -q 'src/Plot/HVscan.C("TIGER", "10-24:Riegler Standard", "TIGER_std")'

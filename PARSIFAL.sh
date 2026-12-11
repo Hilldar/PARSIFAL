@@ -38,7 +38,7 @@ echo " ## PARSIFAL ##"
 echo " ###############"
 echo
 
-while getopts "MmethSAO" OPTION; do
+while getopts "MmethgTsvuSAO" OPTION; do
     case $OPTION in
 	e)
 	    echo "Hello world"
@@ -51,7 +51,12 @@ while getopts "MmethSAO" OPTION; do
         echo ""
 	    echo "   -m     ->   make PARSIFAL"
 	    echo "   -M     ->   make clean all"
-	    echo "   -t     ->   run deterministic 3-ASIC regression test"
+	    echo "   -t     ->   run deterministic 3-ASIC regression test (2 threads)"
+	    echo "   -T     ->   run full test suite (run_list validate + OpenMP 1T/2T regression + 3-ASIC smoke)"
+	    echo "   -s     ->   run 1-event 3-ASIC smoke test (runs 0, 1, 2 at 0 deg)"
+	    echo "   -v     ->   validate run_list.txt schema and duplicate IDs"
+	    echo "   -u     ->   update deterministic regression baseline (tests/baseline.json)"
+	    echo "   -g     ->   open run_list.txt GUI generator"
             echo "   -e     ->   to execute echo \"hello world\""
 	    echo "   -S i   ->   run scan angle in i config"
 	    echo "   -S i j ->   run i config and j angle (deg)"  
@@ -67,6 +72,34 @@ while getopts "MmethSAO" OPTION; do
 	    ;;
 	t)
 	    bash tests/regression_test.sh
+	    ;;
+	T)
+	    echo "=== [1/3] Validating run_list.txt ==="
+	    python3 .agents/skills/parsifal-run-list/scripts/run_list_tool.py validate --quiet || exit $?
+	    echo "=== [2/3] OpenMP thread-invariance regression test (1T & 2T) ==="
+	    bash tests/regression_test.sh --threads 1 || exit $?
+	    bash tests/regression_test.sh --threads 2 || exit $?
+	    echo "=== [3/3] 1-event 3-ASIC smoke test (runs 0, 1, 2 at 0 deg) ==="
+	    for r in 0 1 2; do
+		./bin/Simulate "$r" 0 || exit $?
+		./bin/Analysis "$r" 0 || exit $?
+	    done
+	    echo "=== ALL PARSIFAL TESTS PASSED ==="
+	    ;;
+	s)
+	    for r in 0 1 2; do
+		./bin/Simulate "$r" 0 || exit $?
+		./bin/Analysis "$r" 0 || exit $?
+	    done
+	    ;;
+	v)
+	    python3 .agents/skills/parsifal-run-list/scripts/run_list_tool.py validate --quiet
+	    ;;
+	u)
+	    bash tests/regression_test.sh --update-baseline
+	    ;;
+	g)
+	    python3 tools/run_list_gui.py
 	    ;;
 	S)
 	    mkdir -p pdf/backup

@@ -82,8 +82,12 @@ parsifal -O <runID> <angle>
 # Run simulation with optional runtime CLI overrides (no recompile needed)
 ./bin/Simulate 36 0 --nevents 100 --seed 12345 --no-noise 0 --tora-shaper 1
 
-# Run deterministic 3-ASIC regression test suite (APV, TIGER, TORA)
-bash tests/regression_test.sh
+# Run deterministic 3-ASIC regression test suite, full verification suite, or GUI
+parsifal -t        # deterministic 3-ASIC regression test (2 threads)
+parsifal -T        # full suite: run_list validate + OpenMP 1T/2T regression + 3-ASIC smoke
+parsifal -s        # 1-event 3-ASIC smoke test (runs 0, 1, 2 at 0 deg)
+parsifal -v        # validate run_list.txt schema and duplicate IDs
+parsifal -g        # open PyQt5 run_list.txt GUI generator (tools/run_list_gui.py)
 
 # Generate HV scan comparison PDFs against experimental APV/TIGER data (or TORA simulation-only)
 root -l -b -q 'src/Plot/HVscan.C("APV", "30-39:Riegler Standard (30-39)", "APV_std")'
@@ -145,6 +149,10 @@ Each numeric row in `run_list.txt` specifies a **27-column** run configuration:
 ## ChangeLog
 
 ### 2026-12-11
+- **PyQt5 `run_list.txt` GUI Generator & Expanded `PARSIFAL.sh` Test Suite:**
+  - Added `tools/run_list_gui.py` (PyQt5 desktop GUI with 9 physics-organized tabs displaying all `run_list.txt`, CLI/`Common.h`, and fixed physics/ASIC parameters, template loader, Single Run & Scan generator with presets and 2-column coupled sweeps, live validation, and CLI command export).
+  - Extended `PARSIFAL.sh` with `-g` (launch GUI), `-T` (full verification suite: `run_list.txt` validation + OpenMP 1T/2T regression + 3-ASIC smoke), `-s` (1-event 3-ASIC smoke test), `-v` (`run_list.txt` validation), and `-u` (refresh `tests/baseline.json`).
+  - Updated `PARSIFAL_GUIDE.md`, `README.md`, `README`, and `ChangeLog` with dedicated sections on automated tests and GUI usage.
 - **Promote `GlobalOpt2` Multi-Parameter Tuning to Standard Default & New CLI Overrides:**
   - Added 8 CLI overrides (`--crosstalk`, `--det-gain`, `--gain-slope`, `--gain-pivot`, `--noise-fc`, `--apv-thr`, `--tiger-thr-e`, `--tiger-thr-t`) in `Common.h` / `main_sim.C` / `Resistive.C`.
   - Promoted the 14-parameter joint APV25 + TIGER optimum (`GlobalOpt2`, keeping physical `SpaceDiffFctr = 1.0`, `Enable_Delta_Rays = true`, `Capacitive_Crosstalk = 0.0`) to standard defaults: `Resistive_sq_MOhm = 82.5`, `Resistive_hq_mm = 0.103`, `Ion_Tail_Box_ns = 23.1`, `Ion_Tail_Exp_ns = 32.0`, `TIGER_Thr_Sigma_fC = 1.8`.
