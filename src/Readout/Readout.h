@@ -226,6 +226,7 @@ namespace PARSIFAL2{
     void      Integration();
     void      Filtering();
     void      Extract_Charge_Time();
+    void      Apply_FE_Coupling();
     void      Capacitive_Induction();
     void      Injection_External_Signal();
     void      Measure_Signal_Lenght();

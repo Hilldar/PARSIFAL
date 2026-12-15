@@ -145,6 +145,14 @@ RUNTIME CLI FLAGS & DEFAULT SWITCHES
       --resistive-d1 <mm>        Insulator thickness d1 (default 0.050; alias --riegler-d1)
       --resistive-eps <val>      Insulator permittivity eps_r1 (default 3.5; alias --riegler-eps)
       --resistive-hq <mm>        Avalanche height h_q (default 0.103; alias --riegler-hq)
+      --fe-coupling <0|1>        Unified R3+R4 Top-Cu + multi-strip FE ODE coupling (default 0)
+      --resistive-d2 <mm>        Perforated Top-Cu height above DLC (default 0.050)
+      --resistive-eps2 <val>     Effective permittivity of perforated Kapton (default 2.86)
+      --strip-width <mm>         Override strip width w (default auto IDEA table)
+      --strip-length <cm>        Active strip length L_strip (default 40.0)
+      --fanout-length <cm>       Ungrounded FR4 fan-out length (default 10.0)
+      --fe-rin / --fe-cin        CSA input resistance [Ohm] / capacitance [pF] overrides
+      --strip-pitch <mm>         Override readout strip pitch (for pitch scans)
       --crosstalk <0..0.25>      Nearest-neighbor capacitive crosstalk (default 0.0)
       --substrip-bins <N>        Sub-strip quadrature bins (default 8)
       --ion-tail-mode <0|1|2>    Ion tail: 2=box+exp (default), 1=exp, 0=boxcar

@@ -748,6 +748,10 @@ namespace PARSIFAL2{
   
   void Readout::Simulate_Electronics(){
     Injection_External_Signal();
+    // Unified R3 + R4 front-end circuit ODE: coupled Maxwell strip capacitance + CSA (R_in, C_in)
+    if(Enable_FE_Coupling){
+      Apply_FE_Coupling();
+    }
     // Snapshot zero-signal channels before injecting noise for read-only in-situ ENC monitoring (all ASICs)
     std::vector<uint8_t> empty_ch;
     const bool monitor_ready = !NO_Noise && (Get_Electronics() == 0 || Get_Electronics() == 1 ||
@@ -1586,6 +1590,125 @@ namespace PARSIFAL2{
     return;
   }
   
+  void Readout::Apply_FE_Coupling(){
+    // Unified R3 + R4 coupled multi-strip Maxwell capacitance + CSA input circuit ODE:
+    //   C_det * dV/dt + I_csa = I_ind(t),   V - R_in * I_csa = Q_csa / C_in
+    // Solved with Backward-Euler (dt = 1 ns) via exact banded pentadiagonal Cholesky (L * L^T = M)
+    // on the active strip window per readout view (Xview, Yview).
+    if(!Enable_FE_Coupling || channel.empty()) return;
+    const int total_ns = n_ns + n_ns_buffer;
+    const int elec = Get_Electronics();
+    const double R_kohm = std::max(1e-3, Get_Effective_FE_R_in_Ohm(elec)) * 1e-3; // [kOhm]
+    const double C_in   = Get_Effective_FE_C_in_pF(elec);                          // [pF]
+    const double inv_Cin = (C_in > 0.0) ? (1.0 / C_in) : 0.0;                      // [1/pF]
+    constexpr double dt = 1.0;                                                     // [ns] (1 pF * 1 kOhm = 1 ns)
+    const double R_eff  = R_kohm + dt * inv_Cin;
+    const double inv_Reff = 1.0 / R_eff;
+    const double c_q    = inv_Cin * inv_Reff;
+
+    const int views[2] = {Xview, Yview};
+    for(int iv = 0; iv < 2; iv++){
+      const int view_type = views[iv];
+      // Collect contiguous indices belonging to this view
+      std::vector<int> view_chs;
+      view_chs.reserve(channel.size());
+      for(size_t ich = 0; ich < channel.size(); ich++){
+        if(channel[ich]->Get_Type() == view_type){
+          view_chs.push_back(static_cast<int>(ich));
+        }
+      }
+      if(view_chs.empty()) continue;
+
+      // Find active strip range within this view that carries any non-zero induced current
+      int first_act = -1, last_act = -1;
+      for(int k = 0; k < static_cast<int>(view_chs.size()); k++){
+        const double* buf = channel[view_chs[k]]->Get_Histo_cur_buffer()->GetArray();
+        bool has_sig = false;
+        for(int it = n_ns_buffer + 1; it <= total_ns; it++){
+          if(buf[it] != 0.0){ has_sig = true; break; }
+        }
+        if(has_sig){
+          if(first_act < 0) first_act = k;
+          last_act = k;
+        }
+      }
+      if(first_act < 0) continue;
+
+      // Pad active block by 6 strips on each side to capture multi-step ladder crosstalk cleanly
+      constexpr int pad = 6;
+      const int k_lo = std::max(0, first_act - pad);
+      const int k_hi = std::min(static_cast<int>(view_chs.size()) - 1, last_act + pad);
+      const int m = k_hi - k_lo + 1;
+      if(m <= 0) continue;
+
+      // Compute physical strip capacitances from confirmed 3D u-RWELL stratigraphy
+      const double pitch_mm = channel[view_chs[first_act]]->Get_Pitch();
+      const StripCapParams cap = Compute_Strip_Capacitances(pitch_mm);
+      const double c0 = cap.C_self;
+      const double c1 = -cap.C_m1;
+      const double c2 = -cap.C_m2;
+
+      // Backward-Euler matrix M = C / dt + (1 / R_eff) * I (symmetric positive-definite, bandwidth 2)
+      const double d0 = c0 / dt + inv_Reff;
+      const double d1 = c1 / dt;
+      const double d2 = c2 / dt;
+
+      // Banded Cholesky factorization L * L^T = M (l0[i]=L_{i,i}, l1[i]=L_{i,i-1}, l2[i]=L_{i,i-2})
+      std::vector<double> l0(m, 0.0), l1(m, 0.0), l2(m, 0.0);
+      for(int i = 0; i < m; i++){
+        if(i >= 2) l2[i] = d2 / l0[i - 2];
+        if(i >= 1){
+          const double s1 = d1 - ((i >= 2) ? l2[i] * l1[i - 1] : 0.0);
+          l1[i] = s1 / l0[i - 1];
+        }
+        const double s0 = d0
+                        - ((i >= 1) ? l1[i] * l1[i] : 0.0)
+                        - ((i >= 2) ? l2[i] * l2[i] : 0.0);
+        l0[i] = std::sqrt(std::max(1e-30, s0));
+      }
+
+      // Direct pointers to channel current buffers for the active block
+      std::vector<double*> bufs(m, nullptr);
+      for(int i = 0; i < m; i++){
+        bufs[i] = channel[view_chs[k_lo + i]]->Get_Histo_cur_buffer()->GetArray();
+      }
+
+      // Time-march coupled circuit ODE over [n_ns_buffer + 1 .. total_ns]
+      std::vector<double> V(m, 0.0), Q_csa(m, 0.0), rhs(m, 0.0), y(m, 0.0), V_new(m, 0.0);
+      for(int it = n_ns_buffer + 1; it <= total_ns; it++){
+        for(int i = 0; i < m; i++){
+          double cv = c0 * V[i];
+          if(i >= 1)     cv += c1 * V[i - 1];
+          if(i + 1 < m)  cv += c1 * V[i + 1];
+          if(i >= 2)     cv += c2 * V[i - 2];
+          if(i + 2 < m)  cv += c2 * V[i + 2];
+          rhs[i] = (cv / dt) + c_q * Q_csa[i] + bufs[i][it];
+        }
+        // Forward substitution L * y = rhs
+        for(int i = 0; i < m; i++){
+          double s = rhs[i];
+          if(i >= 1) s -= l1[i] * y[i - 1];
+          if(i >= 2) s -= l2[i] * y[i - 2];
+          y[i] = s / l0[i];
+        }
+        // Backward substitution L^T * V_new = y
+        for(int i = m - 1; i >= 0; i--){
+          double s = y[i];
+          if(i + 1 < m) s -= l1[i + 1] * V_new[i + 1];
+          if(i + 2 < m) s -= l2[i + 2] * V_new[i + 2];
+          V_new[i] = s / l0[i];
+        }
+        // Update CSA current, integrated charge, and write back I_csa(t) into cur_buffer
+        for(int i = 0; i < m; i++){
+          V[i] = V_new[i];
+          const double i_csa = (V[i] - inv_Cin * Q_csa[i]) * inv_Reff;
+          Q_csa[i] += dt * i_csa;
+          bufs[i][it] = i_csa;
+        }
+      }
+    }
+  }
+
   void Readout::Capacitive_Induction(){
     if(NO_Capacitive) return;
     if(Get_Setup()==0){

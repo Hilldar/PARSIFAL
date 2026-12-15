@@ -46,10 +46,17 @@ namespace PARSIFAL2{
     // Permittivity of free space in [ns / (Ohm * mm)] so omega(k) has units [1/ns]
     constexpr double eps0 = 8.854187817e-6;
     const double d1   = std::max(1e-4, Resistive_d1_mm);
-    const double d2   = std::max(0.1, geometry ? geometry->Get_DriftGap() : 6.0);
-    const double hq   = std::clamp(Resistive_hq_mm, 0.0, 0.99 * d2);
+    // When Enable_FE_Coupling is active (R3), the AC-grounded upper electrode is the perforated
+    // Top-Cu plane (d2 = Resistive_d2_mm ~ 50 um, eps_r2 ~ 2.86) instead of the 6 mm drift cathode.
+    const double d2   = Enable_FE_Coupling
+                          ? std::max(1e-4, Resistive_d2_mm)
+                          : std::max(0.1, geometry ? geometry->Get_DriftGap() : 6.0);
+    const double hq_raw = (Enable_FE_Coupling && Resistive_hq_mm >= 0.9 * d2)
+                            ? (0.4 * d2)
+                            : Resistive_hq_mm;
+    const double hq   = std::clamp(hq_raw, 0.0, 0.99 * d2);
     const double eps1 = Resistive_eps_r1 * eps0;
-    const double eps2 = 1.0 * eps0;
+    const double eps2 = (Enable_FE_Coupling ? std::max(1.0, Resistive_eps_r2) : 1.0) * eps0;
     const double c1   = eps1 / d1; // insulator capacitance per unit area [ns / (Ohm * mm^2)]
     const double R_sq = std::max(1e-6, Resistive_sq_MOhm) * 1e6;
 
@@ -182,12 +189,15 @@ namespace PARSIFAL2{
       // expands automatically at low R_sq / small pitch to avoid charge truncation.
       constexpr double eps0 = 8.854187817e-6;
       const double cur_d1 = std::max(1e-4, Resistive_d1_mm);
-      const double cur_d2 = std::max(0.1, geometry ? geometry->Get_DriftGap() : 6.0);
+      const double cur_d2 = Enable_FE_Coupling
+                              ? std::max(1e-4, Resistive_d2_mm)
+                              : std::max(0.1, geometry ? geometry->Get_DriftGap() : 6.0);
+      const double cur_eps2 = Enable_FE_Coupling ? std::max(1.0, Resistive_eps_r2) : 1.0;
       const double cur_rsq = std::max(1e-6, Resistive_sq_MOhm);
       const double cur_eps = Resistive_eps_r1;
       const double cur_hq = Resistive_hq_mm;
-      const double c1 = (cur_eps * eps0) / cur_d1;
-      const double sigma_max_mm = std::sqrt(2.0 * static_cast<double>(max_dt) / (cur_rsq * 1e6 * c1));
+      const double c_dlc = (cur_eps * eps0) / cur_d1 + (cur_eps2 * eps0) / cur_d2;
+      const double sigma_max_mm = std::sqrt(2.0 * static_cast<double>(max_dt) / (cur_rsq * 1e6 * c_dlc));
       const double min_pitch = (pitch_x > 0.0 && pitch_y > 0.0) ? std::min(pitch_x, pitch_y)
                              : (pitch_x > 0.0 ? pitch_x : pitch_y);
       int n_strip_resistive = 7;
@@ -199,7 +209,8 @@ namespace PARSIFAL2{
       if(!kernel_cache_valid || pitch_x != cached_pitch_x || pitch_y != cached_pitch_y ||
          n_sub != cached_n_sub || n_strip_resistive != cached_n_strip ||
          cur_rsq != cached_rsq || cur_d1 != cached_d1 || cur_eps != cached_eps_r1 ||
-         cur_hq != cached_hq || cur_d2 != cached_d2){
+         cur_hq != cached_hq || cur_d2 != cached_d2 || cur_eps2 != cached_eps_r2 ||
+         Enable_FE_Coupling != cached_fe_coupling){
         cached_kernel_x = BuildRieglerKernelTable(pitch_x, n_strip_resistive, max_dt, n_sub);
         cached_kernel_y = BuildRieglerKernelTable(pitch_y, n_strip_resistive, max_dt, n_sub);
         cached_pitch_x = pitch_x;
@@ -211,6 +222,8 @@ namespace PARSIFAL2{
         cached_eps_r1 = cur_eps;
         cached_hq = cur_hq;
         cached_d2 = cur_d2;
+        cached_eps_r2 = cur_eps2;
+        cached_fe_coupling = Enable_FE_Coupling;
         kernel_cache_valid = true;
       }
       const std::vector<double>& kernel_x = cached_kernel_x;

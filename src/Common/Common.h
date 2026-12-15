@@ -43,10 +43,93 @@ namespace PARSIFAL2{
   inline bool   Recalib_Noise           = false; // Force noise recalibration ignoring src/Electronics/noise_calib.txt cache
   inline bool   APV_Clock_Jitter        = false; // Common-mode per-event 40 MHz (25 ns) APV25 clock phase jitter (default OFF = trigger-TDC phase compensated; enable with --apv-clock-jitter 1)
   inline double Resistive_sq_MOhm       = 82.5;  // DLC surface resistivity [MOhm/sq]
-  inline double Resistive_d1_mm         = 0.050; // Insulator thickness [mm] between readout strips and DLC
+  inline double Resistive_d1_mm         = 0.050; // Insulator thickness [mm] between readout strips and DLC (50-100 um prepreg)
   inline double Resistive_eps_r1        = 3.5;   // Insulator relative permittivity (Kapton/prepreg)
   inline double Resistive_hq_mm         = 0.103; // Effective avalanche height above DLC [mm]
   inline double Capacitive_Crosstalk    = 0.0;   // Linear nearest-neighbor inter-strip capacitive crosstalk fraction (0 = off)
+  // Unified R3 + R4 front-end & 3D u-RWELL stratigraphy coupling (--fe-coupling <0|1>, default 0 = OFF)
+  inline bool   Enable_FE_Coupling      = false; // Master switch: Top-Cu grounded Riegler kernel (R3) + coupled multi-strip CSA circuit ODE (R3+R4)
+  inline double Resistive_d2_mm         = 0.050; // Perforated Top-Cu ground plane height above DLC [mm] (50 um Kapton; used when Enable_FE_Coupling=true)
+  inline double Resistive_eps_r2        = 2.86;  // Effective permittivity of perforated 50 um Kapton (eps_r=3.4, 70/50 um holes, 140 um hex pitch)
+  inline double Strip_Width_mm          = -1.0;  // Readout strip width [mm] (<=0 = auto from IDEA u-RWELL pitch table: 0.4->0.15, 0.8->0.60, 1.2->1.00, 1.6->1.40)
+  inline double Strip_Length_cm         = 40.0;  // Active strip length [cm] (40 cm for both APV25 and TIGER 40x40 cm^2 prototypes)
+  inline double Fanout_Length_cm        = 10.0;  // Ungrounded FR4 fan-out trace length [cm] (0 = disable fan-out contribution)
+  inline double FE_R_in_Ohm             = -1.0;  // CSA input resistance [Ohm] (<=0 = auto per ASIC: APV=350, TIGER=180, TORA=200)
+  inline double FE_C_in_pF              = -1.0;  // CSA effective input capacitance [pF] (<=0 = auto per ASIC: APV=220, TIGER=300, TORA=250)
+  inline double Get_Effective_Strip_Width_mm(double pitch_mm) {
+    if(Strip_Width_mm > 0.0) {
+      return (pitch_mm > 0.0) ? std::min(Strip_Width_mm, 0.95 * pitch_mm) : Strip_Width_mm;
+    }
+    if(pitch_mm <= 0.4) return std::max(0.05, pitch_mm - 0.25);
+    if(pitch_mm <= 0.8) return 0.15 + (pitch_mm - 0.4) * (0.45 / 0.4);
+    return std::max(0.05, pitch_mm - 0.20);
+  }
+  inline double Get_Effective_FE_R_in_Ohm(int electronics) {
+    if(FE_R_in_Ohm > 0.0) return FE_R_in_Ohm;
+    if(electronics == 1) return 180.0; // TIGER
+    if(electronics == 2) return 200.0; // TORA
+    return 350.0;                      // APV25
+  }
+  inline double Get_Effective_FE_C_in_pF(int electronics) {
+    if(FE_C_in_pF > 0.0) return FE_C_in_pF;
+    if(electronics == 1) return 300.0; // TIGER
+    if(electronics == 2) return 250.0; // TORA
+    return 220.0;                      // APV25
+  }
+  struct StripCapParams {
+    double w_mm    = 0.15;
+    double C_gnd   = 0.0; // Strip-to-ground capacitance [pF] (Top-Cu + bottom GND + fan-out + connector)
+    double C_m1    = 0.0; // Nearest-neighbor mutual capacitance [pF]
+    double C_m2    = 0.0; // Next-to-nearest-neighbor mutual capacitance [pF]
+    double C_self  = 0.0; // Total self capacitance C_gnd + 2*C_m1 + 2*C_m2 [pF]
+  };
+  // First-principles u-RWELL strip capacitance model calibrated to R0(a) 3D Elmer perforated Top-Cu,
+  // R0(b) ungrounded FR4 fan-out + Panasonic AXK6SA3677YG, and 10-layer stratigraphy (LCR Pro1 validated).
+  inline StripCapParams Compute_Strip_Capacitances(double pitch_mm) {
+    StripCapParams out;
+    const double p_mm    = std::max(0.05, pitch_mm);
+    const double w_mm    = Get_Effective_Strip_Width_mm(p_mm);
+    const double g_mm    = std::max(0.02, p_mm - w_mm);
+    const double L_cm    = std::max(0.1, Strip_Length_cm);
+    const double L_fan   = std::max(0.0, Fanout_Length_cm);
+    const double d1_mm   = std::max(1e-4, Resistive_d1_mm);
+    const double d2_mm   = std::max(1e-4, Resistive_d2_mm);
+    const double eps1    = std::max(1.0, Resistive_eps_r1);
+    const double eps2    = std::max(1.0, Resistive_eps_r2);
+    const double d_tot   = d1_mm + d2_mm;
+    constexpr double eps0_pF_cm = 0.08854187817;
+
+    // 1. Active strip to AC-grounded perforated Top-Cu (parallel-plate + bounded edge fringing)
+    const double h_eff_cm   = (d1_mm / eps1 + d2_mm / eps2) * 0.1;
+    const double c_top_area = eps0_pF_cm / h_eff_cm;
+    const double dw_mm      = 2.0 * 0.90 * d_tot * (1.0 - std::exp(-g_mm / (0.85 * d_tot)));
+    const double C_gnd_act  = c_top_area * ((w_mm + dw_mm) * 0.1) * L_cm;
+
+    // 2. Bottom ground plane (50 um Kapton eps=3.4 + 1.6 mm FR4 eps=4.4 -> c_bot = 2.34 pF/cm^2)
+    constexpr double c_bot_area = 2.34;
+    const double C_gnd_bot = c_bot_area * ((w_mm + 0.04) * 0.1) * L_cm;
+
+    // 3. Active inter-strip mutual capacitance (3D perforated Top-Cu Elmer scaling)
+    const double eps_mid     = 0.5 * (eps1 + eps2);
+    const double edge_sat    = 1.0 - std::exp(-w_mm / (2.0 * d_tot));
+    const double c_m1_per_cm = 0.101 * eps_mid * edge_sat *
+                               std::log(1.0 + 3.2 * d_tot / g_mm) *
+                               (d_tot / (0.042 + 0.58 * d_tot));
+    const double C_m1_act    = c_m1_per_cm * L_cm;
+    const double C_m2_act    = 0.19 * C_m1_act * std::exp(-0.75 * std::max(0.0, p_mm - 0.4));
+
+    // 4. Ungrounded FR4 fan-out (0.341 pF/cm mutual, 0.95 pF/cm gnd) + Panasonic AXK6SA3677YG connector
+    const double C_gnd_fan = 0.95 * L_fan + 1.5;
+    const double C_m1_fan  = 0.341 * L_fan + 0.288;
+    const double C_m2_fan  = 0.065 * L_fan + 0.040;
+
+    out.w_mm   = w_mm;
+    out.C_gnd  = C_gnd_act + C_gnd_bot + C_gnd_fan;
+    out.C_m1   = C_m1_act + C_m1_fan;
+    out.C_m2   = C_m2_act + C_m2_fan;
+    out.C_self = out.C_gnd + 2.0 * out.C_m1 + 2.0 * out.C_m2;
+    return out;
+  }
   inline int    Resistive_SubStrip_Bins = 8;     // Sub-strip bins for exact Riegler resistive induction (1..32, default 8)
   inline int    Get_Effective_SubStrip_Bins() {
     int n = Resistive_SubStrip_Bins;

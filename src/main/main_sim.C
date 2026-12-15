@@ -25,6 +25,7 @@ static double g_override_apv_thr = -1.0;
 static double g_override_tiger_thr_e = -1.0;
 static double g_override_tiger_thr_t = -1.0;
 static double g_override_apv_ped     = -1.0;
+static double g_override_strip_pitch = -1.0;
 
 using namespace PARSIFAL2;
 
@@ -250,8 +251,24 @@ static void Write_InfoSim(const string& info_path,
        << "TIGER Threshold Dispersion : " << (TIGER_Thr_Sigma_fC > 0.0 ? to_string(TIGER_Thr_Sigma_fC) + " fC" : string("OFF")) << "\n"
        << "TORA Shaper Order          : " << (TORA_Shaper_CC ? string("3 (Bessel complex-pole)") : to_string(TORA_shaper_order)) << "\n"
        << "TORA Charge Mode           : " << (TORA_ToT_Charge ? string("Linear ToT (0.25 fC/ns, 5 ns TDC)") : string("Peak amplitude")) << "\n"
-       << "Resistive Model            : Riegler (2016) Multilayer Exact\n"
-       << "Plot Hits Above Thr        : " << on_off(Print_Plot_Above_Thr) << "\n"
+       << "Resistive Model            : Riegler (2016) Multilayer Exact"
+       << (Enable_FE_Coupling
+             ? Form(" [Top-Cu GND: d2=%.3f mm, eps2=%.2f]", Resistive_d2_mm, Resistive_eps_r2)
+             : " [Drift-cathode legacy]") << "\n";
+  if (Enable_FE_Coupling) {
+    const double p_mm = stod(var[25]);
+    const StripCapParams cap = Compute_Strip_Capacitances(p_mm);
+    const double r_in = Get_Effective_FE_R_in_Ohm(elec_code);
+    const double c_in = Get_Effective_FE_C_in_pF(elec_code);
+    const double eta_cap = (c_in > 0.0) ? (c_in / (c_in + cap.C_self)) : 1.0;
+    info << "FE Coupling (R3+R4)        : ON"
+         << Form(" (w=%.3f mm, L=%.1f cm, L_fan=%.1f cm, C_self=%.1f pF [C_gnd=%.1f, C_m1=%.2f, C_m2=%.2f], R_in=%.0f Ohm, C_in=%.0f pF, eta_cap=%.3f)",
+                 cap.w_mm, Strip_Length_cm, Fanout_Length_cm,
+                 cap.C_self, cap.C_gnd, cap.C_m1, cap.C_m2, r_in, c_in, eta_cap) << "\n";
+  } else {
+    info << "FE Coupling (R3+R4)        : OFF\n";
+  }
+  info << "Plot Hits Above Thr        : " << on_off(Print_Plot_Above_Thr) << "\n"
        << "Seed                       : " << SEED << "\n"
        << "Time Window (n_ns)         : " << n_ns << " ns (+ " << n_ns_buffer << " ns buffer)\n"
        << "================================================================================\n";
@@ -329,6 +346,11 @@ void Run_i(string folder_i, int angle_i){
     ostringstream oss;
     oss << g_override_drift_gap;
     var[26] = oss.str();
+  }
+  if(g_override_strip_pitch > 0.0) {
+    ostringstream oss;
+    oss << g_override_strip_pitch;
+    var[25] = oss.str();
   }
   auto apply_override = [](double ov, string& dst) {
     if(ov >= 0.0) { ostringstream oss; oss << ov; dst = oss.str(); }
@@ -476,6 +498,15 @@ static void PrintUsage(const char* prog) {
        << "  --resistive-eps <val>    Override Resistive_eps_r1 from run_list.txt (default 3.5)\n"
        << "  --resistive-hq <mm>      Override Resistive_hq_mm [mm] from run_list.txt (default 0.103)\n"
        << "  --crosstalk <0..0.25>    Nearest-neighbor inter-strip capacitive crosstalk fraction (default 0.0)\n"
+       << "  --fe-coupling <0|1>      Enable R3+R4 unified Top-Cu Riegler + coupled multi-strip CSA circuit ODE (default 0 = OFF)\n"
+       << "  --resistive-d2 <mm>      Perforated Top-Cu ground plane height above DLC [mm] when --fe-coupling 1 (default 0.050)\n"
+       << "  --resistive-eps2 <val>   Effective permittivity of perforated Top-Cu Kapton when --fe-coupling 1 (default 2.86)\n"
+       << "  --strip-width <mm>       Readout strip width [mm] for R3+R4 capacitance (<=0 = auto from pitch table: 0.15/0.60/1.00/1.40)\n"
+       << "  --strip-length <cm>      Active strip length [cm] for R3+R4 capacitance (default 40.0)\n"
+       << "  --fanout-length <cm>     Ungrounded FR4 fan-out length [cm] for R3+R4 capacitance (default 10.0; 0 disables)\n"
+       << "  --fe-rin <Ohm>           CSA input resistance [Ohm] (<=0 = auto per ASIC: APV=350, TIGER=180, TORA=200)\n"
+       << "  --fe-cin <pF>            CSA input capacitance [pF] (<=0 = auto per ASIC: APV=220, TIGER=300, TORA=250)\n"
+       << "  --strip-pitch <mm>       Override Strip_Pitch [mm] from run_list.txt\n"
        << "  --substrip-bins <N>      Sub-strip bins for resistive induction (1..32, default 8)\n"
        << "  --ion-tail-mode <0|1|2>  Ion tail shape: 2 = box+exp (default), 1 = exponential, 0 = boxcar\n"
        << "  --it-length <ns>         Override IT_Length [ns] from run_list.txt\n"
@@ -552,6 +583,15 @@ int main(int argc, char* argv[]){
       else if(arg == "--resistive-eps" || arg == "--riegler-eps"){ if(!need_val(arg)) return 1; g_override_res_eps = stod(argv[++i]); }
       else if(arg == "--resistive-hq" || arg == "--riegler-hq"){ if(!need_val(arg)) return 1; g_override_res_hq = stod(argv[++i]); }
       else if(arg == "--crosstalk"){ if(!need_val(arg)) return 1; Capacitive_Crosstalk = stod(argv[++i]); if(Capacitive_Crosstalk < 0.0 || Capacitive_Crosstalk > 0.25){ cerr << "ERROR: --crosstalk must be in [0, 0.25]" << endl; return 1; } }
+      else if(arg == "--fe-coupling"){ if(!need_val(arg)) return 1; Enable_FE_Coupling = (stoi(argv[++i]) != 0); }
+      else if(arg == "--resistive-d2"){ if(!need_val(arg)) return 1; Resistive_d2_mm = stod(argv[++i]); if(Resistive_d2_mm <= 0.0){ cerr << "ERROR: --resistive-d2 must be > 0 mm" << endl; return 1; } }
+      else if(arg == "--resistive-eps2"){ if(!need_val(arg)) return 1; Resistive_eps_r2 = stod(argv[++i]); if(Resistive_eps_r2 < 1.0){ cerr << "ERROR: --resistive-eps2 must be >= 1.0" << endl; return 1; } }
+      else if(arg == "--strip-width"){ if(!need_val(arg)) return 1; Strip_Width_mm = stod(argv[++i]); }
+      else if(arg == "--strip-length"){ if(!need_val(arg)) return 1; Strip_Length_cm = stod(argv[++i]); if(Strip_Length_cm <= 0.0){ cerr << "ERROR: --strip-length must be > 0 cm" << endl; return 1; } }
+      else if(arg == "--fanout-length"){ if(!need_val(arg)) return 1; Fanout_Length_cm = stod(argv[++i]); if(Fanout_Length_cm < 0.0){ cerr << "ERROR: --fanout-length must be >= 0 cm" << endl; return 1; } }
+      else if(arg == "--fe-rin"){ if(!need_val(arg)) return 1; FE_R_in_Ohm = stod(argv[++i]); }
+      else if(arg == "--fe-cin"){ if(!need_val(arg)) return 1; FE_C_in_pF = stod(argv[++i]); }
+      else if(arg == "--strip-pitch"){ if(!need_val(arg)) return 1; g_override_strip_pitch = stod(argv[++i]); if(g_override_strip_pitch <= 0.0){ cerr << "ERROR: --strip-pitch must be > 0 mm" << endl; return 1; } }
       else if(arg == "--substrip-bins"){ if(!need_val(arg)) return 1; Resistive_SubStrip_Bins = stoi(argv[++i]); }
       else if(arg == "--ion-tail-mode"){ if(!need_val(arg)) return 1; Ion_Tail_Mode = stoi(argv[++i]); }
       else if(arg == "--it-length"){ if(!need_val(arg)) return 1; g_override_it_length = stod(argv[++i]); }

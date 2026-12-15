@@ -721,9 +721,9 @@ class ParsifalRunListGUI(QMainWindow):
             cf, "--cathode-delta", "Delta estratti dal catodo (FR4+Cu):", self._cdef_bool("Enable_Cathode_Delta_Rays", True),
             "Abilita raggi delta estratti dal catodo PCB (1.6 mm FR4 + 15 um Cu, default ON).",
         )
-        self._add_cli_double(
+        self._add_cli_float(
             cf, "--cathode-delta-prob", "Probabilità delta dal catodo (0°):", self._cdef_float("Cathode_Delta_Prob", 0.046),
-            0.0, 1.0, 0.005, 4, "Probabilità per muone a 0° di estrarre un raggio delta dal catodo (T_exit > 5 keV; default 0.046).",
+            0.0, 1.0, 4, 0.005, "Probabilità per muone a 0° di estrarre un raggio delta dal catodo (T_exit > 5 keV; default 0.046).",
         )
         cf.addRow(QLabel("<i>Nota: lo spessore del gas (Drift_Gap) nella scheda 1 scala linearmente il numero medio di cluster primari.</i>"))
 
@@ -890,7 +890,7 @@ class ParsifalRunListGUI(QMainWindow):
         lf.addRow("Parametri derivati Riegler:", self.res_tau_lbl)
 
         right_col = QVBoxLayout()
-        cli_box = QGroupBox("Parametri Runtime CLI — Resistivo & Crosstalk")
+        cli_box = QGroupBox("Parametri Runtime CLI — Resistivo, Crosstalk & FE Coupling (R3+R4)")
         cf = QFormLayout(cli_box)
         self._add_cli_int(
             cf, "--substrip-bins", "Sub-strip bins (Resistive_SubStrip_Bins):", self._cdef_int("Resistive_SubStrip_Bins", 8),
@@ -899,6 +899,38 @@ class ParsifalRunListGUI(QMainWindow):
         self._add_cli_float(
             cf, "--crosstalk", "Crosstalk capacitivo nearest-neighbor:", self._cdef_float("Capacitive_Crosstalk", 0.0),
             0.0, 0.25, 3, 0.01, "Frazione lineare di crosstalk capacitivo tra strip adiacenti [0..0.25] (default 0.0).",
+        )
+        self._add_cli_bool(
+            cf, "--fe-coupling", "Accoppiamento FE R3+R4 (--fe-coupling):", self._cdef_bool("Enable_FE_Coupling", False),
+            "Attiva R3 (Top-Cu a massa in Riegler) + R3/R4 ODE circuitale multi-strip CSA (default OFF).",
+        )
+        self._add_cli_float(
+            cf, "--resistive-d2", "Altezza Top-Cu d_top (--resistive-d2) [mm]:", self._cdef_float("Resistive_d2_mm", 0.050),
+            0.010, 1.0, 3, 0.005, "Altezza piano Top-Cu perforato sopra DLC [mm] con --fe-coupling 1 (default 0.050 mm).",
+        )
+        self._add_cli_float(
+            cf, "--resistive-eps2", "Permittività Top-Cu eps_top (--resistive-eps2):", self._cdef_float("Resistive_eps_r2", 2.86),
+            1.0, 10.0, 2, 0.05, "Permittività effettiva del Kapton perforato 50 um (default 2.86).",
+        )
+        self._add_cli_float(
+            cf, "--strip-width", "Larghezza strip w (--strip-width) [mm]:", self._cdef_float("Strip_Width_mm", -1.0),
+            -1.0, 5.0, 3, 0.05, "Larghezza strip [mm] (<=0 = auto da tabella pitch IDEA: 0.15/0.60/1.00/1.40 mm).",
+        )
+        self._add_cli_float(
+            cf, "--strip-length", "Lunghezza strip L (--strip-length) [cm]:", self._cdef_float("Strip_Length_cm", 40.0),
+            1.0, 200.0, 1, 5.0, "Lunghezza attiva delle strip [cm] (default 40.0 cm per APV e TIGER).",
+        )
+        self._add_cli_float(
+            cf, "--fanout-length", "Lunghezza fan-out (--fanout-length) [cm]:", self._cdef_float("Fanout_Length_cm", 10.0),
+            0.0, 50.0, 1, 1.0, "Lunghezza piste fan-out FR4 senza GND [cm] (default 10.0 cm; 0 disattiva).",
+        )
+        self._add_cli_float(
+            cf, "--fe-rin", "Resistenza ingresso CSA R_in (--fe-rin) [Ohm]:", self._cdef_float("FE_R_in_Ohm", -1.0),
+            -1.0, 2000.0, 1, 10.0, "Resistenza ingresso CSA [Ohm] (<=0 = auto per ASIC: APV=350, TIGER=180, TORA=200).",
+        )
+        self._add_cli_float(
+            cf, "--fe-cin", "Capacità ingresso CSA C_in (--fe-cin) [pF]:", self._cdef_float("FE_C_in_pF", -1.0),
+            -1.0, 2000.0, 1, 10.0, "Capacità effettiva ingresso CSA [pF] (<=0 = auto per ASIC: APV=220, TIGER=300, TORA=250).",
         )
         right_col.addWidget(cli_box)
 

@@ -179,6 +179,15 @@ If `angle_deg` is omitted, `Simulate` launches 7 angles (`0, 5, 7, 10, 15, 20, 3
 | `--resistive-d1 <mm>` | `run_list.txt` | Override insulator thickness `Resistive_d1_mm` (`0.050` default; alias `--riegler-d1`) |
 | `--resistive-eps <val>` | `run_list.txt` | Override insulator permittivity `Resistive_eps_r1` (`3.5` default; alias `--riegler-eps`) |
 | `--resistive-hq <mm>` | `run_list.txt` | Override avalanche height `Resistive_hq_mm` (`0.103` default; alias `--riegler-hq`) |
+| `--fe-coupling <0\|1>` | `0` | Enable unified R3+R4 perforated Top-Cu ground plane (`d2`, `eps_r2`) + coupled multi-strip Maxwell capacitance & CSA input ODE (`0` = OFF, bit-for-bit `GlobalOpt2` compatibility) |
+| `--resistive-d2 <mm>` | `0.050` | Perforated Top-Cu height above DLC [mm] when `--fe-coupling 1` (`50 µm` Kapton) |
+| `--resistive-eps2 <val>` | `2.86` | Effective permittivity of perforated Kapton (`eps_r = 3.4`, `70/50 µm` holes, `140 µm` hex pitch) |
+| `--strip-width <mm>` | auto | Override strip width $w$ [mm] (`<= 0` uses IDEA table: `0.15/0.60/1.00/1.40 mm` for `p = 0.4/0.8/1.2/1.6 mm`) |
+| `--strip-length <cm>` | `40.0` | Active readout strip length $L_{\text{strip}}$ [cm] for `Compute_Strip_Capacitances()` |
+| `--fanout-length <cm>` | `10.0` | Ungrounded FR4 fan-out trace length [cm] added to strip capacitance budget |
+| `--fe-rin <Ohm>` | auto | Override CSA input resistance $R_{\text{in}}$ [$\Omega$] (`<= 0` uses `350 / 180 / 200` for APV / TIGER / TORA) |
+| `--fe-cin <pF>` | auto | Override CSA input capacitance $C_{\text{in}}$ [pF] (`<= 0` uses `220 / 300 / 250` for APV / TIGER / TORA) |
+| `--strip-pitch <mm>` | `run_list.txt` | Override readout strip pitch [mm] for quick pitch-scan studies |
 | `--crosstalk <0..0.25>` | `0.0` | Linear nearest-neighbor inter-strip capacitive crosstalk fraction (`0.0` = OFF) |
 | `--substrip-bins <N>` | `8` | Sub-strip quadrature bins $M \in [1, 32]$ for exact intra-strip offset induction |
 | `--ion-tail-mode <0\|1\|2>` | `2` | Ion tail shape: `2` = box+exp (standard, Garfield++ Ar/CO₂/CF₄ + GlobalOpt2), `1` = exponential, `0` = uniform boxcar |
