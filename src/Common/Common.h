@@ -35,6 +35,8 @@ namespace PARSIFAL2{
   inline bool   TORA_ToT_Charge         = false; // Opt-in ballistic linear-ToT charge extraction for TORA (5 ns TDC step)
   inline bool   Enable_Delta_Rays       = true;  // Delta-ray lateral range + Rutherford tail (>200 e-) in Ionization (default ON; --delta-rays 0 disables)
   inline int    Delta_Ray_Max_Elec      = 2000;  // Max secondary electrons in extended Rutherford delta-ray tail (~52 keV; <=200 disables extension)
+  inline bool   Enable_Cathode_Delta_Rays = true;  // Cathode-extracted delta rays (1.6 mm FR4 + 15 um Cu; --cathode-delta 0 disables)
+  inline double Cathode_Delta_Prob        = 0.046; // Per-muon cathode delta-ray extraction probability at 0 deg (T_exit > 5 keV; --cathode-delta-prob)
   inline double MicroWell_Pitch_mm      = 0.140; // Hexagonal micro-well grid pitch [mm] on u-RWELL (default 0.140; --microwell-pitch 0 disables)
   inline double TIGER_Thr_Sigma_fC      = 1.8;   // Per-channel TIGER threshold dispersion [fC] (default 1.8; --tiger-thr-sigma 0 disables)
   inline bool   Gaussian_Noise_APV_TIGER = true;  // Calibrated i.i.d. Gaussian white noise + calibration cache for APV/TIGER (default ON; disable with --gaussian-noise 0; always ON for TORA)

@@ -167,8 +167,10 @@ If `angle_deg` is omitted, `Simulate` launches 7 angles (`0, 5, 7, 10, 15, 20, 3
 | `--tora-shaper <1\|3>` | `3` | Select TORA 1st-order (`1`) or 3rd-order (`3`, default) shaper impulse response |
 | `--tora-shaper-cc <0\|1>` | `0` | Opt-in TORA 3rd-order Bessel–Thomson complex-pole shaper (1 real + 2 c.c. poles, $O(N)$ IIR, cache `order=30`) |
 | `--tora-tot-charge <0\|1>` | `0` | Opt-in TORA ballistic linear-ToT charge extraction (`0.25 fC/ns`, `5 ns` TDC step, unclipped dynamic range) |
-| `--delta-rays <0\|1>` | `1` | Delta-ray lateral range displacement (Kobetich–Katz/Sauli + Bragg profile) and Rutherford tail beyond `n = 200` (`0` disables) |
+| `--delta-rays <0\|1>` | `1` | Delta-ray relativistic knock-on kinematics + 3D Bethe–Bloch/MCS transport and Rutherford tail beyond `n = 200` (`0` disables) |
 | `--delta-ray-max-e <N>` | `2000` | Upper electron cutoff of the extended Rutherford delta-ray tail when `--delta-rays 1` (`<= 200` disables extension) |
+| `--cathode-delta <0\|1>` | `1` | Cathode-extracted delta rays from `1.6 mm` FR4 + `15 µm` Cu PCB cathode (`0` disables) |
+| `--cathode-delta-prob <p>` | `0.046` | Per-muon cathode delta-ray extraction probability at `0°` (`T_exit > 5 keV`, scales as `1/|cos θ_μ|`) |
 | `--microwell-pitch <mm>` | `0.140` | 2D hexagonal micro-well grid snapping on $\mu$-RWELL (`0.0` disables; physical default `0.140` mm) |
 | `--tiger-thr-sigma <fC>` | `1.8` | Deterministic per-channel Gaussian threshold dispersion on TIGER E/T branches (`0.0` disables; GlobalOpt2 default `1.8` fC) |
 | `--gaussian-noise <0\|1>` | `1` | Enable calibrated i.i.d. Gaussian white noise on APV/TIGER (default ON; always ON for TORA) |

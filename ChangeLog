@@ -1,6 +1,12 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-15] - RF / AI (R2: Knock-On Delta-Ray Kinematics, Cathode Delta-Ray Extraction & DG+const Residual Fit)
+- `src/Common/Common.h`, `src/main/main_sim.C`, `tools/run_list_gui.py`: added `Enable_Cathode_Delta_Rays = true` (`--cathode-delta <0|1>`) and `Cathode_Delta_Prob = 0.046` (`--cathode-delta-prob <p>`), logged in `info_sim_angle*.txt` and exposed in the Ionization tab of `tools/run_list_gui.py`.
+- `src/Ionization/Ionization.C`: replaced isotropic gas delta-ray emission with relativistic knock-on kinematics (`cos(theta_0) = sqrt(T0 / (T0 + 2*m_e))` around muon direction) + 3D step-by-step Bethe-Bloch (Rohrlich-Carlson) and Highland MCS propagation (`range > 0.15 mm`), and added cathode-extracted delta-ray generation (`1.6 mm FR4 + 15 um Cu`, broken power-law `T_exit` in `[5 keV, 50 MeV]` with break at `700 keV` and `p(cos_theta) ~ cos^1.6`, calibrated in `ExternalSim/20261215_R2_delta_rays/`).
+- `src/main/main_ana.C`: added a non-negative flat background pedestal (`+ [5]`) to the shared-mean double-Gaussian residual fit (`CCres_DG`, logged with `bg=...`), physically separating the track resolution (`G1 + G2`) from the ~3–5% flat cathode delta-ray pedestal across `±1 mm` while preserving the `RMS_flat` / `RMS_dg_fail` fallback.
+- Verified 0 `-Wall` warnings, bit-for-bit OpenMP 1T/2T determinism, and refreshed `tests/baseline.json` (`APV 36` `CCres_DG=29 um`, `TIGER 21` `CCres_DG=41 um`, `TIGER_15` `CCres_DG=193 um`, `TORA 56` `CCres_DG=29 um`).
+
 [2026-12-15] - RF / AI (R0 ExternalSim Tracking & R1: Configurable dead_strip, APV25 Noise/MMDAQ v1 Cleanup, and Residual Distribution Study)
 - `.gitignore`: added `ExternalSim/` for persistent local tracking of first-principles external simulations (R0(a/b/c) Elmer 3D + Garfield++ + circuit ODE studies archived in `ExternalSim/20261214_R0_crosstalk_elmer3d_garfield/`).
 - `src/Common/Common.h`, `src/main/main_sim.C`: made `dead_strip` runtime-configurable (`--dead-strip <N>`, default `2` preserved so clusters are not split across below-threshold/disabled strips), set `e_noise_amplitude_APV = 0.0` fC (total APV25 ENC is now specified directly by `Noise_fC` without extra quadrature noise), and added `--apv-ped <fC>` (`0` = auto-sync to `Noise_fC`).

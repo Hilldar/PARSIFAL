@@ -717,6 +717,14 @@ class ParsifalRunListGUI(QMainWindow):
             cf, "--delta-ray-max-e", "Max elettroni coda delta-ray:", self._cdef_int("Delta_Ray_Max_Elec", 2000),
             4, 20000, "Numero massimo elettroni secondari nella coda estesa (~52 keV per 2000 e-; <=200 disabilita estensione).",
         )
+        self._add_cli_bool(
+            cf, "--cathode-delta", "Delta estratti dal catodo (FR4+Cu):", self._cdef_bool("Enable_Cathode_Delta_Rays", True),
+            "Abilita raggi delta estratti dal catodo PCB (1.6 mm FR4 + 15 um Cu, default ON).",
+        )
+        self._add_cli_double(
+            cf, "--cathode-delta-prob", "Probabilità delta dal catodo (0°):", self._cdef_float("Cathode_Delta_Prob", 0.046),
+            0.0, 1.0, 0.005, 4, "Probabilità per muone a 0° di estrarre un raggio delta dal catodo (T_exit > 5 keV; default 0.046).",
+        )
         cf.addRow(QLabel("<i>Nota: lo spessore del gas (Drift_Gap) nella scheda 1 scala linearmente il numero medio di cluster primari.</i>"))
 
         fix_box = QGroupBox("Modello Fisico Ionizzazione (Particle.C / Ionization.C / Common.h)")

@@ -422,21 +422,23 @@ void Run_i(string ifolder, int iangle, bool append = false) {
         const double box_rms_um = pitch_mm * 1000.0 / std::sqrt(12.0);
 
         const double s_core_init = std::clamp(std::fabs(f_gaus_CC.GetParameter(2)), cc_min_sigma, 0.2);
-        const double s_tail_init = std::clamp(std::max(3.0 * s_core_init, 0.090), 0.040, 0.500);
+        const double s_tail_init = std::clamp(std::max(3.0 * s_core_init, 0.090), 0.040, 0.350);
+        const double s_tail_max  = std::max(std::max(1.5 * s_core_init, 0.040) + 0.020, std::min(0.400, dg_half));
         TF1 f_dg_CC("f_dg_CC",
-                    "[0]*exp(-0.5*pow((x-[1])/[2],2)) + [3]*exp(-0.5*pow((x-[1])/[4],2))",
+                    "[0]*exp(-0.5*pow((x-[1])/[2],2)) + [3]*exp(-0.5*pow((x-[1])/[4],2)) + [5]",
                     dg_lo, dg_hi);
-        f_dg_CC.SetParameters(0.8 * h_max, mu_init, s_core_init, 0.2 * h_max, s_tail_init);
+        f_dg_CC.SetParameters(0.8 * h_max, mu_init, s_core_init, 0.15 * h_max, s_tail_init, 0.02);
         f_dg_CC.SetParLimits(0, 0.0, 3.0 * h_max + 1.0);
         f_dg_CC.SetParLimits(1, std::max(dg_lo, mu_init - 0.1), std::min(dg_hi, mu_init + 0.1));
         f_dg_CC.SetParLimits(2, cc_min_sigma, std::max(3.0 * s_core_init, 0.100));
         f_dg_CC.SetParLimits(3, 0.0, 3.0 * h_max + 1.0);
-        f_dg_CC.SetParLimits(4, std::max(1.5 * s_core_init, 0.040), dg_half);
+        f_dg_CC.SetParLimits(4, std::max(1.5 * s_core_init, 0.040), s_tail_max);
+        f_dg_CC.SetParLimits(5, 0.0, 0.5 * h_max + 1.0);
         const int dg_status = h_CC_pre.Fit(&f_dg_CC, "LQRN0");
 
         bool dg_converged = false;
         double dg_fit_um = -1.0;
-        double dg_s1_um = 0.0, dg_s2_um = 0.0, dg_f1 = 0.0;
+        double dg_s1_um = 0.0, dg_s2_um = 0.0, dg_f1 = 0.0, dg_bg = 0.0;
         const int dg_ndf = f_dg_CC.GetNDF();
         const double dg_chi2_ndf = (dg_ndf > 0) ? (f_dg_CC.GetChisquare() / static_cast<double>(dg_ndf)) : -1.0;
 
@@ -445,6 +447,7 @@ void Run_i(string ifolder, int iangle, bool append = false) {
           double s1 = std::fabs(f_dg_CC.GetParameter(2));
           double a2 = f_dg_CC.GetParameter(3);
           double s2 = std::fabs(f_dg_CC.GetParameter(4));
+          dg_bg = f_dg_CC.GetParameter(5);
           if (s1 > s2) {
             std::swap(s1, s2);
             std::swap(a1, a2);
@@ -480,9 +483,9 @@ void Run_i(string ifolder, int iangle, bool append = false) {
         }
 
         cout << Form("[CCres_DG] angle=%d mode=%s N_fid=%zu f_size1=%.2f kurt=%.2f skew=%.2f "
-                     "chi2/ndf=%.2f dg=%.1f um rms_fid=%.1f um box=%.1f um",
+                     "chi2/ndf=%.2f dg=%.1f um bg=%.3f rms_fid=%.1f um box=%.1f um",
                      iangle, dg_mode, n_fid, f_size1_fid, fid_kurt_ex, fid_skew,
-                     dg_chi2_ndf, dg_fit_um, fid_rms_um, box_rms_um)
+                     dg_chi2_ndf, dg_fit_um, dg_bg, fid_rms_um, box_rms_um)
              << endl;
         if (std::string(dg_mode) != "DG") {
           cout << Form("  -> Distribution study: status=%d (f1=%.2f, s1=%.1f um, s2=%.1f um), "

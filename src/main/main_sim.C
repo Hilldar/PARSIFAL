@@ -243,6 +243,9 @@ static void Write_InfoSim(const string& info_path,
        << "Delta-Ray Lateral Range    : " << (Enable_Delta_Rays
                                                  ? (string("ON (max_e = ") + to_string(Delta_Ray_Max_Elec) + ")")
                                                  : string("OFF")) << "\n"
+       << "Cathode Delta-Rays         : " << ((Enable_Delta_Rays && Enable_Cathode_Delta_Rays && Cathode_Delta_Prob > 0.0)
+                                                 ? (string("ON (P = ") + Form("%.4f", Cathode_Delta_Prob) + ")")
+                                                 : string("OFF")) << "\n"
        << "Micro-Well Hex Grid Pitch  : " << (MicroWell_Pitch_mm > 0.0 ? to_string(MicroWell_Pitch_mm) + " mm" : string("OFF")) << "\n"
        << "TIGER Threshold Dispersion : " << (TIGER_Thr_Sigma_fC > 0.0 ? to_string(TIGER_Thr_Sigma_fC) + " fC" : string("OFF")) << "\n"
        << "TORA Shaper Order          : " << (TORA_Shaper_CC ? string("3 (Bessel complex-pole)") : to_string(TORA_shaper_order)) << "\n"
@@ -461,6 +464,8 @@ static void PrintUsage(const char* prog) {
        << "  --tora-tot-charge <0|1>  Enable TORA ballistic linear-ToT charge readout (5 ns TDC step, default 0)\n"
        << "  --delta-rays <0|1>       Enable delta-ray lateral range + Rutherford tail (>200 e-) (default 1)\n"
        << "  --delta-ray-max-e <N>    Max electrons in extended Rutherford delta-ray tail (default 2000; <=200 disables tail)\n"
+       << "  --cathode-delta <0|1>    Enable cathode-extracted delta rays (FR4+Cu, default 1)\n"
+       << "  --cathode-delta-prob <p> Per-muon cathode delta-ray probability at 0 deg (default 0.046)\n"
        << "  --microwell-pitch <mm>   Enable hexagonal micro-well grid snapping [mm] (0 = OFF; physical 0.140)\n"
        << "  --tiger-thr-sigma <fC>   Enable per-channel TIGER threshold dispersion [fC] (0 = OFF; default 1.8)\n"
        << "  --gaussian-noise <0|1>   Enable calibrated Gaussian white noise on APV/TIGER (default 1; always ON for TORA)\n"
@@ -535,6 +540,8 @@ int main(int argc, char* argv[]){
       else if(arg == "--tora-tot-charge"){ if(!need_val(arg)) return 1; TORA_ToT_Charge = (stoi(argv[++i]) != 0); }
       else if(arg == "--delta-rays"){ if(!need_val(arg)) return 1; Enable_Delta_Rays = (stoi(argv[++i]) != 0); }
       else if(arg == "--delta-ray-max-e"){ if(!need_val(arg)) return 1; Delta_Ray_Max_Elec = stoi(argv[++i]); if(Delta_Ray_Max_Elec < 4){ cerr << "ERROR: --delta-ray-max-e must be >= 4" << endl; return 1; } }
+      else if(arg == "--cathode-delta"){ if(!need_val(arg)) return 1; Enable_Cathode_Delta_Rays = (stoi(argv[++i]) != 0); }
+      else if(arg == "--cathode-delta-prob"){ if(!need_val(arg)) return 1; Cathode_Delta_Prob = stod(argv[++i]); if(Cathode_Delta_Prob < 0.0 || Cathode_Delta_Prob > 1.0){ cerr << "ERROR: --cathode-delta-prob must be in [0, 1]" << endl; return 1; } }
       else if(arg == "--microwell-pitch"){ if(!need_val(arg)) return 1; MicroWell_Pitch_mm = stod(argv[++i]); if(MicroWell_Pitch_mm < 0.0){ cerr << "ERROR: --microwell-pitch must be >= 0 mm" << endl; return 1; } }
       else if(arg == "--tiger-thr-sigma"){ if(!need_val(arg)) return 1; TIGER_Thr_Sigma_fC = stod(argv[++i]); if(TIGER_Thr_Sigma_fC < 0.0){ cerr << "ERROR: --tiger-thr-sigma must be >= 0 fC" << endl; return 1; } }
       else if(arg == "--gaussian-noise"){ if(!need_val(arg)) return 1; Gaussian_Noise_APV_TIGER = (stoi(argv[++i]) != 0); }

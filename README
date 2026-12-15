@@ -134,6 +134,8 @@ RUNTIME CLI FLAGS & DEFAULT SWITCHES
       --tora-tot-charge <0|1>    Opt-in TORA ballistic linear-ToT charge (default 0)
       --delta-rays <0|1>         Delta-ray range + Rutherford tail (default 1)
       --delta-ray-max-e <N>      Max electrons in Rutherford tail (default 2000)
+      --cathode-delta <0|1>      Cathode-extracted delta rays FR4+Cu (default 1)
+      --cathode-delta-prob <p>   Cathode delta probability at 0 deg (default 0.046)
       --microwell-pitch <mm>     Hexagonal micro-well grid pitch (default 0.140)
       --tiger-thr-sigma <fC>     TIGER per-channel threshold dispersion (default 1.8)
       --gaussian-noise <0|1>     Calibrated Gaussian noise on APV/TIGER (default 1)
