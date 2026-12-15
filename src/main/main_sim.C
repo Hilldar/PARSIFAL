@@ -24,6 +24,7 @@ static double g_override_noise_fc = -1.0;
 static double g_override_apv_thr = -1.0;
 static double g_override_tiger_thr_e = -1.0;
 static double g_override_tiger_thr_t = -1.0;
+static double g_override_apv_ped     = -1.0;
 
 using namespace PARSIFAL2;
 
@@ -211,7 +212,8 @@ static void Write_InfoSim(const string& info_path,
   }
 
   info << "[ASIC Parameters]\n"
-       << "APV Pedestal Std           : " << var[14] << "\n"
+       << "APV Pedestal Std           : " << var[14]
+       << (stod(var[14]) <= 0.0 ? string(" (auto = Noise_fC)") : string("")) << "\n"
        << "APV Threshold Factor       : " << var[15] << "\n"
        << "TIGER E-Branch Threshold   : " << var[16] << " fC\n"
        << "TIGER T-Branch Threshold   : " << var[17] << " fC\n"
@@ -237,6 +239,7 @@ static void Write_InfoSim(const string& info_path,
        << "uTPC Correction            : " << on_off(!NO_uTPC_Correction) << "\n"
        << "uTPC T0 Override           : " << (T0_TPC_Override >= 0.0 ? to_string(T0_TPC_Override) + " ns" : string("auto")) << "\n"
        << "Cluster Max dT Cut         : " << (Cluster_Max_dT_ns > 0.0 ? to_string(Cluster_Max_dT_ns) + " ns" : string("OFF")) << "\n"
+       << "Cluster Dead Strip Gap     : " << dead_strip << "\n"
        << "Delta-Ray Lateral Range    : " << (Enable_Delta_Rays
                                                  ? (string("ON (max_e = ") + to_string(Delta_Ray_Max_Elec) + ")")
                                                  : string("OFF")) << "\n"
@@ -347,6 +350,7 @@ void Run_i(string folder_i, int angle_i){
     }
   }
   apply_override(g_override_noise_fc,     var[10]);
+  apply_override(g_override_apv_ped,      var[14]);
   apply_override(g_override_apv_thr,      var[15]);
   apply_override(g_override_tiger_thr_e,  var[16]);
   apply_override(g_override_tiger_thr_t,  var[17]);
@@ -478,6 +482,7 @@ static void PrintUsage(const char* prog) {
        << "  --gain-slope <beta>      Scale HV log-gain slope around --gain-pivot: G' = G0 * (G/G0)^beta (default 1.0)\n"
        << "  --gain-pivot <G0>        Pivot gain G0 for --gain-slope scaling (default <=0 = disabled)\n"
        << "  --noise-fc <fC>          Override Noise_fC [fC] from run_list.txt\n"
+       << "  --apv-ped <fC>           Override APV_ped [fC] from run_list.txt (0 = auto-sync to Noise_fC)\n"
        << "  --apv-thr <val>          Override APV_thr factor from run_list.txt\n"
        << "  --tiger-thr-e <fC>       Override TIGER_E_fC_thr [fC] from run_list.txt\n"
        << "  --tiger-thr-t <fC>       Override TIGER_T_fC_thr [fC] from run_list.txt\n"
@@ -486,7 +491,8 @@ static void PrintUsage(const char* prog) {
        << "  --drift-gap <mm>         Override Drift_Gap [mm] from run_list.txt (default 6.0 mm)\n"
        << "  --apv-sat <ADC>          Override APV25 saturation ceiling [ADC] (default 2020)\n"
        << "  --t0-tpc <ns>            Override uTPC T0 [ns] (<0 = auto per setup/ASIC)\n"
-       << "  --cluster-dt <ns>        Max time gap between consecutive hits in a cluster (default 250 ns; <=0 disables)\n";
+       << "  --cluster-dt <ns>        Max time gap between consecutive hits in a cluster (default 250 ns; <=0 disables)\n"
+       << "  --dead-strip <N>         Max skipped/dead strips bridged inside a cluster (default 2; >=0)\n";
 }
 
 int main(int argc, char* argv[]){
@@ -550,6 +556,7 @@ int main(int argc, char* argv[]){
       else if(arg == "--gain-slope"){ if(!need_val(arg)) return 1; g_override_gain_slope = stod(argv[++i]); if(g_override_gain_slope <= 0.0){ cerr << "ERROR: --gain-slope must be > 0" << endl; return 1; } }
       else if(arg == "--gain-pivot"){ if(!need_val(arg)) return 1; g_override_gain_pivot = stod(argv[++i]); }
       else if(arg == "--noise-fc"){ if(!need_val(arg)) return 1; g_override_noise_fc = stod(argv[++i]); if(g_override_noise_fc < 0.0){ cerr << "ERROR: --noise-fc must be >= 0" << endl; return 1; } }
+      else if(arg == "--apv-ped"){ if(!need_val(arg)) return 1; g_override_apv_ped = stod(argv[++i]); if(g_override_apv_ped < 0.0){ cerr << "ERROR: --apv-ped must be >= 0 (0 = auto-sync to Noise_fC)" << endl; return 1; } }
       else if(arg == "--apv-thr"){ if(!need_val(arg)) return 1; g_override_apv_thr = stod(argv[++i]); if(g_override_apv_thr < 0.0){ cerr << "ERROR: --apv-thr must be >= 0" << endl; return 1; } }
       else if(arg == "--tiger-thr-e"){ if(!need_val(arg)) return 1; g_override_tiger_thr_e = stod(argv[++i]); if(g_override_tiger_thr_e < 0.0){ cerr << "ERROR: --tiger-thr-e must be >= 0" << endl; return 1; } }
       else if(arg == "--tiger-thr-t"){ if(!need_val(arg)) return 1; g_override_tiger_thr_t = stod(argv[++i]); if(g_override_tiger_thr_t < 0.0){ cerr << "ERROR: --tiger-thr-t must be >= 0" << endl; return 1; } }
@@ -559,6 +566,7 @@ int main(int argc, char* argv[]){
       else if(arg == "--apv-sat"){ if(!need_val(arg)) return 1; saturation_APV = stod(argv[++i]); if(saturation_APV <= 0.0){ cerr << "ERROR: --apv-sat must be > 0 ADC" << endl; return 1; } }
       else if(arg == "--t0-tpc"){ if(!need_val(arg)) return 1; T0_TPC_Override = stod(argv[++i]); }
       else if(arg == "--cluster-dt"){ if(!need_val(arg)) return 1; Cluster_Max_dT_ns = stod(argv[++i]); }
+      else if(arg == "--dead-strip"){ if(!need_val(arg)) return 1; dead_strip = stoi(argv[++i]); if(dead_strip < 0){ cerr << "ERROR: --dead-strip must be >= 0" << endl; return 1; } }
       else if(arg == "-h" || arg == "--help"){ PrintUsage(argv[0]); return 0; }
       else {
         cerr << "ERROR: unknown option '" << arg << "'" << endl;

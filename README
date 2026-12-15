@@ -149,9 +149,10 @@ RUNTIME CLI FLAGS & DEFAULT SWITCHES
       --it-box / --it-tail <ns>  Box+Exp ion-tail parameters (default 23.1 / 32.0 ns)
       --t0-tpc <ns>              Override uTPC T0 [ns] (<0 = auto per setup/ASIC)
       --cluster-dt <ns>          Max time gap across dead-strip gaps (default 250 ns)
+      --dead-strip <N>           Max skipped/dead strips bridged in a cluster (default 2)
       --it-length / --it-ratio / --gain-fctr / --det-gain / --gain-slope /
-      --gain-pivot / --noise-fc / --apv-thr / --tiger-thr-e / --tiger-thr-t /
-      --space-diff / --drift-slope / --drift-gap / --apv-sat
+      --gain-pivot / --noise-fc / --apv-ped / --apv-thr / --tiger-thr-e /
+      --tiger-thr-t / --space-diff / --drift-slope / --drift-gap / --apv-sat
                                  Parameter overrides (see PARSIFAL_GUIDE.md)
   - Default switches in src/Common/Common.h:
       NO_PrimaryIonization, NO_SecondaryIonization, NO_Gain, NO_Drift,

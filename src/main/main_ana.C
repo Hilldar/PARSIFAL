@@ -283,6 +283,7 @@ void Run_i(string ifolder, int iangle, bool append = false) {
       h_TPC.SetDirectory(nullptr);
 
       Long64_t n_sig = 0;
+      Long64_t n_size1 = 0;
       Long64_t n_tpc = 0;
       Long64_t n_ratio = 0;
       double sum_qread = 0.0;
@@ -294,6 +295,7 @@ void Run_i(string ifolder, int iangle, bool append = false) {
       for (const auto& c : cands) {
         if (std::fabs(c.res_cc - cc_mean_pre) >= half_win_cc) continue;
         ++n_sig;
+        if (c.size == 1) ++n_size1;
         sum_qread += c.charge;
         sum_size += static_cast<double>(c.size);
         if (c.tot_e > 0) {
@@ -368,7 +370,9 @@ void Run_i(string ifolder, int iangle, bool append = false) {
       const double cc_rms_um = (sig_res_cc.size() >= 2) ? (ComputeSampleStd(sig_res_cc) * 1000.0) : cc_res_um;
 
       // Double-Gaussian fit (shared mean) on pre-cut h_CC_pre within a fiducial +/-max(0.6 mm, 2*pitch)
-      // window so the tight 5-sigma core cut does not amputate the second Gaussian tail.
+      // window, paired with an unbinned distribution-shape study (size=1 fraction, excess kurtosis,
+      // skewness, chi2/ndf). When residuals are flat-topped/box-like (wide pitch, size=1 dominated)
+      // or the double-Gaussian fit fails, fall back cleanly to the fiducial RMS.
       double cc_dg_um = cc_res_um;
       if (h_CC_pre.GetEntries() >= 20) {
         const double h_max = std::max(1.0, h_CC_pre.GetMaximum());
@@ -376,6 +380,47 @@ void Run_i(string ifolder, int iangle, bool append = false) {
         const double dg_half = std::min(pre_win_mm, std::max(0.6, 2.0 * pitch_mm));
         const double dg_lo = std::max(-pre_win_mm, mu_init - dg_half);
         const double dg_hi = std::min(pre_win_mm, mu_init + dg_half);
+
+        // Unbinned fiducial residual moments and single-strip fraction in [dg_lo, dg_hi]
+        std::vector<double> fid_res_cc;
+        fid_res_cc.reserve(cands.size());
+        Long64_t n_fid_size1 = 0;
+        for (const auto& c : cands) {
+          if (c.res_cc >= dg_lo && c.res_cc <= dg_hi) {
+            fid_res_cc.push_back(c.res_cc);
+            if (c.size == 1) ++n_fid_size1;
+          }
+        }
+        const size_t n_fid = fid_res_cc.size();
+        const double f_size1_fid = (n_fid > 0)
+                                       ? (static_cast<double>(n_fid_size1) / static_cast<double>(n_fid))
+                                       : ((n_sig > 0) ? (static_cast<double>(n_size1) / static_cast<double>(n_sig)) : 0.0);
+        double fid_rms_um = cc_rms_um;
+        double fid_skew = 0.0;
+        double fid_kurt_ex = 0.0;
+        if (n_fid >= 4) {
+          double sum_x = 0.0;
+          for (double x : fid_res_cc) sum_x += x;
+          const double mean_x = sum_x / static_cast<double>(n_fid);
+          double m2 = 0.0, m3 = 0.0, m4 = 0.0;
+          for (double x : fid_res_cc) {
+            const double d = x - mean_x;
+            const double d2 = d * d;
+            m2 += d2;
+            m3 += d2 * d;
+            m4 += d2 * d2;
+          }
+          const double inv_n = 1.0 / static_cast<double>(n_fid);
+          const double var_sample = m2 / static_cast<double>(n_fid - 1);
+          const double mu2 = m2 * inv_n;
+          fid_rms_um = std::sqrt(std::max(0.0, var_sample)) * 1000.0;
+          if (mu2 > 1e-18) {
+            fid_skew = (m3 * inv_n) / std::pow(mu2, 1.5);
+            fid_kurt_ex = (m4 * inv_n) / (mu2 * mu2) - 3.0; // Uniform box = -1.2, Gaussian = 0.0
+          }
+        }
+        const double box_rms_um = pitch_mm * 1000.0 / std::sqrt(12.0);
+
         const double s_core_init = std::clamp(std::fabs(f_gaus_CC.GetParameter(2)), cc_min_sigma, 0.2);
         const double s_tail_init = std::clamp(std::max(3.0 * s_core_init, 0.090), 0.040, 0.500);
         TF1 f_dg_CC("f_dg_CC",
@@ -388,6 +433,13 @@ void Run_i(string ifolder, int iangle, bool append = false) {
         f_dg_CC.SetParLimits(3, 0.0, 3.0 * h_max + 1.0);
         f_dg_CC.SetParLimits(4, std::max(1.5 * s_core_init, 0.040), dg_half);
         const int dg_status = h_CC_pre.Fit(&f_dg_CC, "LQRN0");
+
+        bool dg_converged = false;
+        double dg_fit_um = -1.0;
+        double dg_s1_um = 0.0, dg_s2_um = 0.0, dg_f1 = 0.0;
+        const int dg_ndf = f_dg_CC.GetNDF();
+        const double dg_chi2_ndf = (dg_ndf > 0) ? (f_dg_CC.GetChisquare() / static_cast<double>(dg_ndf)) : -1.0;
+
         if (dg_status % 1000 == 0) {
           double a1 = f_dg_CC.GetParameter(0);
           double s1 = std::fabs(f_dg_CC.GetParameter(2));
@@ -403,8 +455,41 @@ void Run_i(string ifolder, int iangle, bool append = false) {
           if (area_tot > 0.0 && std::isfinite(s1) && std::isfinite(s2)) {
             const double f1 = area1 / area_tot;
             const double sig_eff = std::sqrt(f1 * s1 * s1 + (1.0 - f1) * s2 * s2);
-            if (std::isfinite(sig_eff) && sig_eff > 0.0) cc_dg_um = sig_eff * 1000.0;
+            if (std::isfinite(sig_eff) && sig_eff > 0.0) {
+              dg_converged = true;
+              dg_fit_um = sig_eff * 1000.0;
+              dg_s1_um = s1 * 1000.0;
+              dg_s2_um = s2 * 1000.0;
+              dg_f1 = f1;
+            }
           }
+        }
+
+        const bool is_flat_top = (n_fid >= 20 && fid_kurt_ex < -0.50 && f_size1_fid >= 0.40);
+        const bool is_dg_poor  = (!dg_converged) ||
+                                 (dg_ndf > 0 && dg_chi2_ndf > 3.0 && (fid_kurt_ex < -0.35 || f_size1_fid >= 0.50));
+        const char* dg_mode = "DG";
+        if (is_flat_top) {
+          cc_dg_um = fid_rms_um;
+          dg_mode = "RMS_flat";
+        } else if (is_dg_poor) {
+          cc_dg_um = fid_rms_um;
+          dg_mode = "RMS_dg_fail";
+        } else {
+          cc_dg_um = dg_fit_um;
+        }
+
+        cout << Form("[CCres_DG] angle=%d mode=%s N_fid=%zu f_size1=%.2f kurt=%.2f skew=%.2f "
+                     "chi2/ndf=%.2f dg=%.1f um rms_fid=%.1f um box=%.1f um",
+                     iangle, dg_mode, n_fid, f_size1_fid, fid_kurt_ex, fid_skew,
+                     dg_chi2_ndf, dg_fit_um, fid_rms_um, box_rms_um)
+             << endl;
+        if (std::string(dg_mode) != "DG") {
+          cout << Form("  -> Distribution study: status=%d (f1=%.2f, s1=%.1f um, s2=%.1f um), "
+                       "rms_fid/box=%.2f -> using fiducial RMS %.1f um",
+                       dg_status, dg_f1, dg_s1_um, dg_s2_um,
+                       (box_rms_um > 0.0 ? fid_rms_um / box_rms_um : 0.0), cc_dg_um)
+               << endl;
         }
       }
 

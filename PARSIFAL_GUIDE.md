@@ -189,7 +189,8 @@ If `angle_deg` is omitted, `Simulate` launches 7 angles (`0, 5, 7, 10, 15, 20, 3
 | `--gain-slope <beta>` | `1.0` | Scale HV log-gain slope around `--gain-pivot`: $G' = G_0 (G / G_0)^{\beta}$ |
 | `--gain-pivot <G0>` | `-1.0` | Pivot gain $G_0$ for `--gain-slope` scaling (`<= 0` disables) |
 | `--noise-fc <fC>` | `run_list.txt` | Override input white noise `Noise_fC` [fC] |
-| `--apv-thr <val>` | `run_list.txt` | Override APV25 threshold multiplier `APV_thr` (`0.77` on baseline runs) |
+| `--apv-ped <fC>` | `run_list.txt` | Override APV25 MMDAQ v1 pedestal std `APV_ped` (`0` = auto-sync to `Noise_fC`) |
+| `--apv-thr <val>` | `run_list.txt` | Override APV25 threshold multiplier `APV_thr` (`0.8` experimental MMDAQ v1 value on baseline runs) |
 | `--tiger-thr-e <fC>` | `run_list.txt` | Override TIGER E-branch threshold `TIGER_E_fC_thr` [fC] (`6.4` on baseline runs) |
 | `--tiger-thr-t <fC>` | `run_list.txt` | Override TIGER T-branch threshold `TIGER_T_fC_thr` [fC] (`6.4` on baseline runs) |
 | `--space-diff <val>` | `run_list.txt` | Override `SpaceDiffFctr` |
@@ -199,6 +200,7 @@ If `angle_deg` is omitted, `Simulate` launches 7 angles (`0, 5, 7, 10, 15, 20, 3
 | `--apv-clock-jitter <0\|1>` | `0` | Enable (`1`) or disable (`0`, default) event-common 25 ns APV25 clock-phase jitter |
 | `--t0-tpc <ns>` | `-1.0` (auto) | Override $\mu$TPC $T_0$ in ns (`< 0` selects setup/ASIC defaults: `141 ns` GEM, `197/195/215 ns` APV/TIGER/TORA on $\mu$-RWELL) |
 | `--cluster-dt <ns>` | `250.0` | Max time gap [ns] across `dead_strip` gaps (`dch > 1`) during clusterization (`<= 0` disables cut) |
+| `--dead-strip <N>` | `2` | Max skipped/dead strips bridged inside a cluster (`>= 0`) |
 | `-h`, `--help` | — | Print usage summary and exit |
 
 ### `./bin/Analysis <runID> [angle_deg]`

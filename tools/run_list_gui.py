@@ -107,7 +107,7 @@ DEFAULT_RUN_VALUES: Dict[str, float] = {
     "IT_Length": 35.0,
     "IT_ratio": 0.75,
     "APV_ped": 1.15,
-    "APV_thr": 0.77,
+    "APV_thr": 0.8,
     "TIGER_E_fC_thr": 0.0,
     "TIGER_T_fC_thr": 0.0,
     "TORA_thr_rise": 0.0,
@@ -941,7 +941,7 @@ class ParsifalRunListGUI(QMainWindow):
         self.apv_group = QGroupBox("APV25 (Electronics = 0)")
         af = QFormLayout(self.apv_group)
         self._add_rl_float(af, "APV_ped", "APV pedestal std (APV_ped):", 0.0, 50.0, 3, 0.05, "Deviazione standard piedistallo APV (colonna 14, es. 1.15).")
-        self._add_rl_float(af, "APV_thr", "APV threshold factor (APV_thr):", 0.0, 20.0, 3, 0.05, "Fattore soglia APV (colonna 15, es. 0.77).")
+        self._add_rl_float(af, "APV_thr", "APV threshold factor (APV_thr):", 0.0, 20.0, 3, 0.05, "Fattore soglia APV (colonna 15, es. 0.8).")
         self._add_cli_float(af, "--apv-sat", "Saturazione APV [ADC]:", self._cdef_float("saturation_APV", 2020.0), 100.0, 10000.0, 1, 20.0, "Tetto di saturazione APV25 [ADC] (default 2020 ~67.3 fC).")
         self._add_cli_bool(af, "--apv-clock-jitter", "APV 25 ns clock jitter:", self._cdef_bool("APV_Clock_Jitter", False), "Jitter fase clock 40 MHz per evento (default OFF).")
         self._add_fixed_row(af, "tau / timestep / timebin:", "50 ns / 25 ns / 27", "Shaping CR-RC APV25")

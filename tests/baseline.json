@@ -7,16 +7,16 @@
     "metrics": {
       "angle": 0,
       "QindMPV": 96.1997,
-      "Qread": 93.5654,
-      "RatioQ": 0.6949,
-      "Size": 4.0816,
-      "CCres": 28.0,
-      "TPCres": 1133.0,
-      "T0res": 17.2,
+      "Qread": 92.7663,
+      "RatioQ": 0.6868,
+      "Size": 3.7959,
+      "CCres": 20.0,
+      "TPCres": 1606.0,
+      "T0res": 7.9,
       "Eff": 0.98,
-      "Eff_TPC": 0.94,
-      "CCres_RMS": 28.0,
-      "CCres_DG": 35.0
+      "Eff_TPC": 0.9,
+      "CCres_RMS": 22.0,
+      "CCres_DG": 31.0
     }
   },
   "TIGER": {
@@ -56,7 +56,7 @@
       "Eff": 1.0,
       "Eff_TPC": 0.88,
       "CCres_RMS": 203.0,
-      "CCres_DG": 202.0
+      "CCres_DG": 203.0
     }
   },
   "TORA": {

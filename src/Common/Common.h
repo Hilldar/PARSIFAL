@@ -97,7 +97,7 @@ namespace PARSIFAL2{
   const double fC_to_ADC = 30;
   inline double saturation_APV = 2020; // APV25 saturation ceiling [ADC] (~67.3 fC, overridable via --apv-sat)
   const double sigma_saturation_APV = 90; // APV25 per-strip saturation spread [ADC] (~3.0 fC, matched to exp_HVscan_APV)
-  const double e_noise_amplitude_APV = 0.5; //fC            // NB. value to be verified
+  const double e_noise_amplitude_APV = 0.0; // fC (APV25 total ENC is specified directly by Noise_fC)
   //const double ele_to_ADC = ele_to_fC * fC_to_ADC;
   //Readout - Induction TIGER
   const double jitter_TIGER = 2;
@@ -127,7 +127,7 @@ namespace PARSIFAL2{
   const int    Phiview  = 3;
   const double ele_to_fC = 1.6e-4;
   //Reconstruction
-  const int    dead_strip = 2;
+  inline int   dead_strip = 2; // Max skipped/dead strips bridged inside a cluster (overridable via --dead-strip)
   inline double Cluster_Max_dT_ns = 250.0; // Max time gap [ns] between consecutive hits in a cluster (<=0 disables cut)
   // Minimum number of hits required for uTPC linear fit (excludes 1- and 2-hit clusters)
   const int    TPC_min_hit = 3;

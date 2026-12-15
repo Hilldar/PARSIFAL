@@ -1,6 +1,14 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-15] - RF / AI (R0 ExternalSim Tracking & R1: Configurable dead_strip, APV25 Noise/MMDAQ v1 Cleanup, and Residual Distribution Study)
+- `.gitignore`: added `ExternalSim/` for persistent local tracking of first-principles external simulations (R0(a/b/c) Elmer 3D + Garfield++ + circuit ODE studies archived in `ExternalSim/20261214_R0_crosstalk_elmer3d_garfield/`).
+- `src/Common/Common.h`, `src/main/main_sim.C`: made `dead_strip` runtime-configurable (`--dead-strip <N>`, default `2` preserved so clusters are not split across below-threshold/disabled strips), set `e_noise_amplitude_APV = 0.0` fC (total APV25 ENC is now specified directly by `Noise_fC` without extra quadrature noise), and added `--apv-ped <fC>` (`0` = auto-sync to `Noise_fC`).
+- `src/Readout/Readout.C`: in MMDAQ v1 zero-suppression (`Sum(Q_tb)/N_tb > Pedestal_stddev * user_factor`), automatically tie `Pedestal_stddev` to `sigma_noise_fC` whenever `APV_ped <= 0`, while keeping the 27-column `run_list.txt` schema and explicit positive `APV_ped` overrides intact.
+- `src/main/main_ana.C`: added an unbinned fiducial residual distribution study (`f_size1`, excess kurtosis, skewness, double-Gaussian `chi2/ndf`, fiducial RMS vs `pitch/sqrt(12)`) printed as `[CCres_DG]` diagnostics, with automatic fallback of `CCres_DG` to fiducial RMS when the distribution is flat-topped/box-like (wide-pitch `size=1` regime) or when the shared-mean double-Gaussian fit fails.
+- `run_list.txt`, `tools/run_list_gui.py`: restored `APV_thr = 0.8` (experimental MMDAQ v1 `user_factor`) across APV25 baseline runs `30–39` and GUI defaults.
+- Updated `tests/baseline.json` (reflecting `e_noise_amplitude_APV = 0.0` fC and `APV_thr = 0.8` on APV run `36`, and `CCres_DG` flat-top RMS `203 um` on inclined `TIGER_15`), `README`, `README.md`, and `PARSIFAL_GUIDE.md`.
+
 [2026-12-11] - RF / AI (PyQt5 run_list.txt GUI Generator & Expanded PARSIFAL.sh Test Suite)
 - `tools/run_list_gui.py`: added PyQt5 desktop GUI organized into 9 tabs (General & Geometry, Ionization, Electron Drift, Amplification & Ion Tail, Resistive Layer, Electronics & Noise, Reconstruction, Scan Generator, All-Variables Summary) showing all `run_list.txt`, CLI/`Common.h`, and compiled model parameters, with existing-run template loading, Single Run and multi-run Scan generation (presets, linear/log/custom, 2-column coupled sweeps), live schema/duplicate validation, CLI command generation, and safe append to `run_list.txt`.
 - `PARSIFAL.sh`: added `-g` (launch `tools/run_list_gui.py`), `-T` (full verification suite: `run_list.txt` validation + OpenMP 1T/2T regression + 3-ASIC 1-event smoke test), `-s` (1-event 3-ASIC smoke test), `-v` (`run_list.txt` schema/duplicate validation), and `-u` (refresh `tests/baseline.json`).

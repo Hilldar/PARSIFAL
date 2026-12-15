@@ -1773,8 +1773,11 @@ namespace PARSIFAL2{
           if(!NO_Saturation && val > q_sat_apv) val = q_sat_apv;
           SumQ += static_cast<float>(val);
         }
+        // MMDAQ v1 zero suppression: Sum(Q_tb)/N_tb > Pedestal_stddev * user_factor.
+        // When APV_ped <= 0, automatically tie Pedestal_stddev to Noise_fC (sigma_noise_fC).
+        const double apv_ped_eff = (mmdaq_ped > 0.0f) ? static_cast<double>(mmdaq_ped) : sigma_noise_fC;
         const bool is_above = (maxbin_raw > 1 &&
-                               SumQ / nbins_apv > mmdaq_thr_factor * mmdaq_ped * fC_to_ADC &&
+                               SumQ / nbins_apv > mmdaq_thr_factor * apv_ped_eff * fC_to_ADC &&
                                (q_charge_adc / fC_to_ADC) > threshold_fC);
         channel.at(ich)->Set_AboveThr(is_above);
 
