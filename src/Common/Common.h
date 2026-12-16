@@ -58,7 +58,10 @@ namespace PARSIFAL2{
   inline double FE_C_in_pF              = -1.0;  // CSA effective input capacitance [pF] (<=0 = auto per ASIC: APV=220, TIGER=300, TORA=250)
   inline bool   Enable_FR4_Underpass    = true;  // 3D FR4 substrate gap-underpass correction in Riegler kernel when Enable_FE_Coupling=true
   inline bool   Enable_FE_Sat_Collapse  = true;  // Nonlinear CSA virtual-ground collapse in saturation in Readout::Apply_FE_Coupling() (active when Enable_FE_Coupling=true)
-  inline double FE_Q_sat_fC             = -1.0;  // CSA saturation charge threshold [fC] for virtual-ground collapse (<=0 = auto per ASIC)
+  inline double FE_Q_sat_fC             = -1.0;  // CSA saturation charge threshold [fC] override (<=0 = auto per-channel ceiling * FE_Q_sat_Ballistic_Factor)
+  inline double FE_Q_sat_Ballistic_Factor = 1.15; // Ratio Q_csa_collapse / Q_sat_shaper accounting for shaper ballistic deficit (APV/TIGER)
+  inline bool   Enable_APV_Sat_Undershoot = true; // Causal rail-bounded APV25-S1 saturation undershoot recovery when Enable_FE_Coupling=true
+  inline bool   Enable_DLC_SelfCharging   = true; // Dynamic 2D local DLC spot self-charging gain drop during drift when Enable_FE_Coupling=true
   inline double Get_Effective_FE_Q_sat_fC(int electronics) {
     if(FE_Q_sat_fC > 0.0) return FE_Q_sat_fC;
     if(electronics == 1) return 49.0; // TIGER

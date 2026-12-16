@@ -748,6 +748,9 @@ namespace PARSIFAL2{
   
   void Readout::Simulate_Electronics(){
     Injection_External_Signal();
+    // Sample per-channel saturation ceilings (and TIGER threshold spread) once per event
+    // before Apply_FE_Coupling() so CSA virtual-ground collapse and ADC clipping share identical per-strip ceilings.
+    Sample_Channel_Params();
     // Unified R3 + R4 front-end circuit ODE: coupled Maxwell strip capacitance + CSA (R_in, C_in)
     if(Enable_FE_Coupling){
       Apply_FE_Coupling();
@@ -1590,6 +1593,30 @@ namespace PARSIFAL2{
     return;
   }
   
+  void Readout::Sample_Channel_Params(){
+    const int elec = Get_Electronics();
+    for(size_t ich = 0; ich < channel.size(); ich++){
+      if(elec == 0){ // APV
+        const double q_sat_apv = std::max(100.0, r_sat.Gaus(saturation_APV, sigma_saturation_APV));
+        channel.at(ich)->Set_Saturation_APV(q_sat_apv);
+      } else if(elec == 1){ // TIGER
+        const double q_sat_tiger = std::max(50.0, r_sat.Gaus(saturation_TIGER, sigma_saturation_TIGER));
+        channel.at(ich)->Set_Saturation_TIGER(q_sat_tiger);
+        if(TIGER_Thr_Sigma_fC > 0.0){
+          const double thr_e_mV = std::max(0.1 * gain_TIGER,
+                                           thrE_TIGER + r_sat.Gaus(0.0, TIGER_Thr_Sigma_fC * gain_TIGER));
+          const double thr_t_mV = std::max(0.1 * gain_TIGER,
+                                           thrT_TIGER + r_sat.Gaus(0.0, TIGER_Thr_Sigma_fC * gain_TIGER));
+          channel.at(ich)->Set_V_thr_E(static_cast<float>(thr_e_mV));
+          channel.at(ich)->Set_V_thr_T(static_cast<float>(thr_t_mV));
+        }
+      } else if(elec == 2){ // TORA
+        const double q_sat_tora = std::max(50.0, r_sat.Gaus(saturation_TORA, sigma_saturation_TORA));
+        channel.at(ich)->Set_Saturation_TORA(q_sat_tora);
+      }
+    }
+  }
+
   void Readout::Apply_FE_Coupling(){
     // Unified R3 + R4 coupled multi-strip Maxwell capacitance + CSA input circuit ODE:
     //   C_det * dV/dt + I_csa = I_ind(t),   V - R_in * I_csa = Q_csa / C_in
@@ -1677,46 +1704,67 @@ namespace PARSIFAL2{
         bufs[i] = channel[view_chs[k_lo + i]]->Get_Histo_cur_buffer()->GetArray();
       }
 
-      // Optional nonlinear CSA virtual-ground collapse in saturation (Q_csa >= Q_sat -> I_csa = 0)
-      const double q_sat_fc = Enable_FE_Sat_Collapse
-                                ? Get_Effective_FE_Q_sat_fC(elec)
-                                : 1e30;
+      // Per-channel CSA virtual-ground collapse threshold [fC], scaled by the shaper ballistic-deficit
+      // factor so the shaper output cleanly reaches its per-strip saturation ceiling before collapse.
+      const bool sat_collapse_on = Enable_FE_Sat_Collapse && !NO_Saturation;
+      std::vector<double> q_sat_csa(m, 1e30);
+      if(sat_collapse_on){
+        const double k_bal = std::max(1.0, FE_Q_sat_Ballistic_Factor);
+        for(int i = 0; i < m; i++){
+          double q_sh_fc = Get_Effective_FE_Q_sat_fC(elec);
+          if(FE_Q_sat_fC <= 0.0){
+            ElectronicChannel* ch = channel[view_chs[k_lo + i]];
+            if(elec == 0)      q_sh_fc = ch->Get_Saturation_APV() / fC_to_ADC;
+            else if(elec == 1) q_sh_fc = ch->Get_Saturation_TIGER() / gain_TIGER;
+            else if(elec == 2 && gain_TORA > 0.0) q_sh_fc = ch->Get_Saturation_TORA() / gain_TORA;
+          }
+          q_sat_csa[i] = k_bal * q_sh_fc;
+        }
+      }
 
       // Time-march coupled circuit ODE over [n_ns_buffer + 1 .. total_ns]
+      // with one-sided CSA saturation complementarity (blocks positive charging above q_sat_csa
+      // while allowing negative discharge when resistive back-diffusion pulls V[i] below Q_csa/C_in).
       std::vector<double> V(m, 0.0), Q_csa(m, 0.0), rhs(m, 0.0), y(m, 0.0), V_new(m, 0.0);
       for(int it = n_ns_buffer + 1; it <= total_ns; it++){
-        if(Enable_FE_Sat_Collapse){
+        const int max_iter = sat_collapse_on ? 3 : 1;
+        for(int iter = 0; iter < max_iter; iter++){
+          for(int i = 0; i < m; i++){
+            double cv = c0 * V[i];
+            if(i >= 1)     cv += c1 * V[i - 1];
+            if(i + 1 < m)  cv += c1 * V[i + 1];
+            if(i >= 2)     cv += c2 * V[i - 2];
+            if(i + 2 < m)  cv += c2 * V[i + 2];
+            rhs[i] = (cv / dt) + (active[i] ? c_q * Q_csa[i] : 0.0) + bufs[i][it];
+          }
+          // Forward substitution L * y = rhs
+          for(int i = 0; i < m; i++){
+            double s = rhs[i];
+            if(i >= 1) s -= l1[i] * y[i - 1];
+            if(i >= 2) s -= l2[i] * y[i - 2];
+            y[i] = s / l0[i];
+          }
+          // Backward substitution L^T * V_new = y
+          for(int i = m - 1; i >= 0; i--){
+            double s = y[i];
+            if(i + 1 < m) s -= l1[i + 1] * V_new[i + 1];
+            if(i + 2 < m) s -= l2[i + 2] * V_new[i + 2];
+            V_new[i] = s / l0[i];
+          }
+          if(!sat_collapse_on) break;
           bool changed = false;
           for(int i = 0; i < m; i++){
-            const uint8_t want = (Q_csa[i] < q_sat_fc) ? 1 : 0;
-            if(want != active[i]){
-              active[i] = want;
+            const double v_q = inv_Cin * Q_csa[i];
+            if(active[i] == 1 && Q_csa[i] >= q_sat_csa[i] && V_new[i] > v_q){
+              active[i] = 0;
+              changed = true;
+            } else if(active[i] == 0 && V_new[i] < v_q){
+              active[i] = 1;
               changed = true;
             }
           }
-          if(changed) factor_cholesky();
-        }
-        for(int i = 0; i < m; i++){
-          double cv = c0 * V[i];
-          if(i >= 1)     cv += c1 * V[i - 1];
-          if(i + 1 < m)  cv += c1 * V[i + 1];
-          if(i >= 2)     cv += c2 * V[i - 2];
-          if(i + 2 < m)  cv += c2 * V[i + 2];
-          rhs[i] = (cv / dt) + (active[i] ? c_q * Q_csa[i] : 0.0) + bufs[i][it];
-        }
-        // Forward substitution L * y = rhs
-        for(int i = 0; i < m; i++){
-          double s = rhs[i];
-          if(i >= 1) s -= l1[i] * y[i - 1];
-          if(i >= 2) s -= l2[i] * y[i - 2];
-          y[i] = s / l0[i];
-        }
-        // Backward substitution L^T * V_new = y
-        for(int i = m - 1; i >= 0; i--){
-          double s = y[i];
-          if(i + 1 < m) s -= l1[i + 1] * V_new[i + 1];
-          if(i + 2 < m) s -= l2[i + 2] * V_new[i + 2];
-          V_new[i] = s / l0[i];
+          if(!changed) break;
+          factor_cholesky();
         }
         // Update CSA current, integrated charge, and write back I_csa(t) into cur_buffer
         for(int i = 0; i < m; i++){
@@ -1899,10 +1947,8 @@ namespace PARSIFAL2{
     for(size_t ich = 0; ich < channel.size(); ich++){
 
       if(Get_Electronics()==0){ // APV
-        // Sample flat per-channel saturation ceiling for this event (models a test-beam
-        // spot illuminating different strips across events without intra-waveform jitter)
-        const double q_sat_apv = std::max(100.0, r_sat.Gaus(saturation_APV, sigma_saturation_APV));
-        channel.at(ich)->Set_Saturation_APV(q_sat_apv);
+        // Per-channel saturation ceiling sampled once per event in Sample_Channel_Params()
+        const double q_sat_apv = channel.at(ich)->Get_Saturation_APV();
 
         // Evaluate threshold condition on clipped waveform amplitude and mean
         Waveform *h_apv = channel.at(ich)->Get_Histo_apv();
@@ -1937,18 +1983,7 @@ namespace PARSIFAL2{
         channel.at(ich)->Set_Charge(Get_Charge_APV(channel.at(ich)));
       }
       if(Get_Electronics()==1){ // TIGER
-        // Sample flat per-channel saturation ceiling (and optional threshold dispersion)
-        // for this event so beam-spot strip-to-strip spread is properly represented
-        const double q_sat_tiger = std::max(50.0, r_sat.Gaus(saturation_TIGER, sigma_saturation_TIGER));
-        channel.at(ich)->Set_Saturation_TIGER(q_sat_tiger);
-        if(TIGER_Thr_Sigma_fC > 0.0){
-          const double thr_e_mV = std::max(0.1 * gain_TIGER,
-                                           thrE_TIGER + r_sat.Gaus(0.0, TIGER_Thr_Sigma_fC * gain_TIGER));
-          const double thr_t_mV = std::max(0.1 * gain_TIGER,
-                                           thrT_TIGER + r_sat.Gaus(0.0, TIGER_Thr_Sigma_fC * gain_TIGER));
-          channel.at(ich)->Set_V_thr_E(static_cast<float>(thr_e_mV));
-          channel.at(ich)->Set_V_thr_T(static_cast<float>(thr_t_mV));
-        }
+        // Per-channel saturation ceiling and threshold spread sampled in Sample_Channel_Params()
         // Set channel charge and time
         channel.at(ich)->Set_Charge(Get_Charge_TIGER(channel.at(ich)));
         channel.at(ich)->Set_Time(Get_Time_TIGER(channel.at(ich)));
@@ -1959,8 +1994,7 @@ namespace PARSIFAL2{
         if(channel.at(ich)->Get_AboveThr() && (channel.at(ich)->Get_Charge()==0 || channel.at(ich)->Get_Time()==0)) cout<<"ich: "<<ich<<" Q: "<<channel.at(ich)->Get_Charge()<<" T: "<<channel.at(ich)->Get_Time()<<endl;
       }
       if(Get_Electronics()==2){ // TORA
-        const double q_sat_tora = std::max(50.0, r_sat.Gaus(saturation_TORA, sigma_saturation_TORA));
-        channel.at(ich)->Set_Saturation_TORA(q_sat_tora);
+        // Per-channel saturation ceiling sampled in Sample_Channel_Params()
         // Set channel charge and time
         channel.at(ich)->Set_Charge(Get_Charge_TORA(channel.at(ich)));
         channel.at(ich)->Set_Time(Get_Time_TORA(channel.at(ich)));
@@ -1976,17 +2010,44 @@ namespace PARSIFAL2{
   
   double Readout::Get_Charge_APV(ElectronicChannel *ch){
     // Fixed per-channel APV25 saturation ceiling
-    if(ch->Get_Histo_apv()->GetMaximumBin()==1) {
+    Waveform *h_apv = ch->Get_Histo_apv();
+    if(h_apv->GetMaximumBin()==1) {
       return 0;
     }
     const double q_sat = ch->Get_Saturation_APV();
-    double q_peak = ch->Get_Histo_apv()->GetMaximum(); // ADC
+    double q_peak = h_apv->GetMaximum(); // ADC
     if(q_peak > q_sat && !NO_Saturation) {
-      for(int ibin=1; ibin<=timebin_APV; ibin++) {
-        if(ch->Get_Histo_apv()->GetBinContent(ibin) > q_sat) ch->Get_Histo_apv()->SetBinContent(ibin, q_sat);
+      if(Enable_FE_Coupling && Enable_APV_Sat_Undershoot){
+        // Causal rail-bounded APV25-S1 AC-coupled saturation undershoot recovery:
+        // excess above q_sat charges a bounded baseline-droop state (U_max = 0.135 * q_sat)
+        // lagged through the shaper RC (tau_lag = 75 ns) and recovering on tau_rec = 1500 ns.
+        // Applying U_l from the prior 25 ns bin keeps the first saturated peak bin equal to q_sat.
+        const double dt      = timestep_APV; // 25 ns
+        const double u_max   = 0.150 * q_sat;
+        const double tau_chg = 4.0;
+        const double a_rec   = std::exp(-dt / 1500.0);
+        const double a_lag   = std::exp(-dt / 55.0);
+        double u_fast = 0.0;
+        double u_lag  = 0.0;
+        for(int ibin = 1; ibin <= timebin_APV; ibin++) {
+          const double v_raw  = h_apv->GetBinContent(ibin);
+          const double v_clip = (v_raw > q_sat) ? q_sat : v_raw;
+          h_apv->SetBinContent(ibin, v_clip - u_lag);
+          const double exc = (v_raw > q_sat) ? ((v_raw - q_sat) / q_sat) : 0.0;
+          if(exc > 0.0){
+            u_fast = u_max - (u_max - u_fast * a_rec) * std::exp(-dt * exc / tau_chg);
+          } else {
+            u_fast *= a_rec;
+          }
+          u_lag = a_lag * u_lag + (1.0 - a_lag) * u_fast;
+        }
+      } else {
+        for(int ibin=1; ibin<=timebin_APV; ibin++) {
+          if(h_apv->GetBinContent(ibin) > q_sat) h_apv->SetBinContent(ibin, q_sat);
+        }
       }
     }
-    return (ch->Get_Histo_apv()->GetBinContent(ch->Get_Histo_apv()->GetMaximumBin())/fC_to_ADC);
+    return (h_apv->GetBinContent(h_apv->GetMaximumBin())/fC_to_ADC);
   }
 
   double Readout::Get_Time_APV(ElectronicChannel *ch){

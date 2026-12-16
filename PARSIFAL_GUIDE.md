@@ -190,6 +190,9 @@ If `angle_deg` is omitted, `Simulate` launches 7 angles (`0, 5, 7, 10, 15, 20, 3
 | `--fr4-underpass <0\|1>` | `1` | Enable 3D FR4 substrate gap-underpass correction (`c_DLC` reduction + Elmer 3D weighting tail scaled on $(1 - w/p)^2$) in Riegler kernel when `--fe-coupling 1` |
 | `--fe-sat-collapse <0\|1>` | `1` | Enable nonlinear CSA virtual-ground collapse in saturation in `Apply_FE_Coupling()` when `--fe-coupling 1` |
 | `--fe-qsat <fC>` | auto | Override CSA saturation charge threshold $Q_{\text{sat}}$ [fC] for `--fe-sat-collapse 1` (`<= 0` uses `67 / 49 / 65` fC for APV / TIGER / TORA) |
+| `--fe-qsat-k <val>` | `1.15` | Ballistic-deficit headroom multiplier $k_{\text{bal}}$ applied to per-channel CSA saturation ceiling $k_{\text{bal}} Q_{\text{sat},i}$ when `--fe-coupling 1` |
+| `--apv-sat-undershoot <0\|1>` | `1` | Enable causal rail-bounded APV25-S1 saturation undershoot recovery at `500–675 ns` in `Get_Charge_APV()` when `--fe-coupling 1` |
+| `--dlc-self-charging <0\|1>` | `1` | Enable zero-free-parameter 2D diffusive local DLC self-charging during drift for µ-RWELL in `Signal.C` when `--fe-coupling 1` |
 | `--strip-pitch <mm>` | `run_list.txt` | Override readout strip pitch [mm] for quick pitch-scan studies |
 | `--crosstalk <0..0.25>` | `0.0` | Linear nearest-neighbor inter-strip capacitive crosstalk fraction (`0.0` = OFF) |
 | `--substrip-bins <N>` | `8` | Sub-strip quadrature bins $M \in [1, 32]$ for exact intra-strip offset induction |

@@ -266,7 +266,9 @@ static void Write_InfoSim(const string& info_path,
                  cap.w_mm, Strip_Length_cm, Fanout_Length_cm,
                  cap.C_self, cap.C_gnd, cap.C_m1, cap.C_m2, r_in, c_in, eta_cap,
                  Enable_FR4_Underpass ? "ON" : "OFF",
-                 Enable_FE_Sat_Collapse ? Form("ON(Qsat=%.1ffC)", Get_Effective_FE_Q_sat_fC(elec_code)) : "OFF") << ")\n";
+                 Enable_FE_Sat_Collapse ? Form("ON(Qsat=%.1ffC,k=%.2f)", Get_Effective_FE_Q_sat_fC(elec_code), FE_Q_sat_Ballistic_Factor) : "OFF")
+         << Form(", DLC_SelfChg=%s", Enable_DLC_SelfCharging ? "ON" : "OFF")
+         << (elec_code == 0 ? Form(", APV_SatUS=%s", Enable_APV_Sat_Undershoot ? "ON" : "OFF") : "") << ")\n";
   } else {
     info << "FE Coupling (R3+R4)        : OFF\n";
   }
@@ -510,7 +512,10 @@ static void PrintUsage(const char* prog) {
        << "  --fe-cin <pF>            CSA input capacitance [pF] (<=0 = auto per ASIC: APV=220, TIGER=300, TORA=250)\n"
        << "  --fr4-underpass <0|1>    3D FR4 substrate gap-underpass correction in Riegler kernel when --fe-coupling 1 (default 1 = ON)\n"
        << "  --fe-sat-collapse <0|1>  Nonlinear CSA virtual-ground collapse in saturation when --fe-coupling 1 (default 1 = ON)\n"
-       << "  --fe-qsat <fC>           CSA saturation charge threshold [fC] for --fe-sat-collapse 1 (<=0 = auto: APV=67, TIGER=49, TORA=65)\n"
+       << "  --fe-qsat <fC>           CSA saturation charge threshold [fC] override (<=0 = auto per-channel ceiling * --fe-qsat-k)\n"
+       << "  --fe-qsat-k <val>        Ballistic-deficit multiplier Q_csa_collapse / Q_sat_shaper (default 1.15)\n"
+       << "  --apv-sat-undershoot <0|1> Causal APV25-S1 saturation undershoot recovery when --fe-coupling 1 (default 1 = ON)\n"
+       << "  --dlc-self-charging <0|1>  Dynamic 2D local DLC self-charging gain roll-off during drift when --fe-coupling 1 (default 1 = ON)\n"
        << "  --strip-pitch <mm>       Override Strip_Pitch [mm] from run_list.txt\n"
        << "  --substrip-bins <N>      Sub-strip bins for resistive induction (1..32, default 8)\n"
        << "  --ion-tail-mode <0|1|2>  Ion tail shape: 2 = box+exp (default), 1 = exponential, 0 = boxcar\n"
@@ -599,6 +604,9 @@ int main(int argc, char* argv[]){
       else if(arg == "--fr4-underpass"){ if(!need_val(arg)) return 1; Enable_FR4_Underpass = (stoi(argv[++i]) != 0); }
       else if(arg == "--fe-sat-collapse"){ if(!need_val(arg)) return 1; Enable_FE_Sat_Collapse = (stoi(argv[++i]) != 0); }
       else if(arg == "--fe-qsat"){ if(!need_val(arg)) return 1; FE_Q_sat_fC = stod(argv[++i]); }
+      else if(arg == "--fe-qsat-k"){ if(!need_val(arg)) return 1; FE_Q_sat_Ballistic_Factor = stod(argv[++i]); if(FE_Q_sat_Ballistic_Factor < 1.0){ cerr << "ERROR: --fe-qsat-k must be >= 1.0" << endl; return 1; } }
+      else if(arg == "--apv-sat-undershoot"){ if(!need_val(arg)) return 1; Enable_APV_Sat_Undershoot = (stoi(argv[++i]) != 0); }
+      else if(arg == "--dlc-self-charging"){ if(!need_val(arg)) return 1; Enable_DLC_SelfCharging = (stoi(argv[++i]) != 0); }
       else if(arg == "--strip-pitch"){ if(!need_val(arg)) return 1; g_override_strip_pitch = stod(argv[++i]); if(g_override_strip_pitch <= 0.0){ cerr << "ERROR: --strip-pitch must be > 0 mm" << endl; return 1; } }
       else if(arg == "--substrip-bins"){ if(!need_val(arg)) return 1; Resistive_SubStrip_Bins = stoi(argv[++i]); }
       else if(arg == "--ion-tail-mode"){ if(!need_val(arg)) return 1; Ion_Tail_Mode = stoi(argv[++i]); }
