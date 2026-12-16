@@ -187,6 +187,9 @@ If `angle_deg` is omitted, `Simulate` launches 7 angles (`0, 5, 7, 10, 15, 20, 3
 | `--fanout-length <cm>` | `10.0` | Ungrounded FR4 fan-out trace length [cm] added to strip capacitance budget |
 | `--fe-rin <Ohm>` | auto | Override CSA input resistance $R_{\text{in}}$ [$\Omega$] (`<= 0` uses `350 / 180 / 200` for APV / TIGER / TORA) |
 | `--fe-cin <pF>` | auto | Override CSA input capacitance $C_{\text{in}}$ [pF] (`<= 0` uses `220 / 300 / 250` for APV / TIGER / TORA) |
+| `--fr4-underpass <0\|1>` | `1` | Enable 3D FR4 substrate gap-underpass correction (`c_DLC` reduction + Elmer 3D weighting tail scaled on $(1 - w/p)^2$) in Riegler kernel when `--fe-coupling 1` |
+| `--fe-sat-collapse <0\|1>` | `1` | Enable nonlinear CSA virtual-ground collapse in saturation in `Apply_FE_Coupling()` when `--fe-coupling 1` |
+| `--fe-qsat <fC>` | auto | Override CSA saturation charge threshold $Q_{\text{sat}}$ [fC] for `--fe-sat-collapse 1` (`<= 0` uses `67 / 49 / 65` fC for APV / TIGER / TORA) |
 | `--strip-pitch <mm>` | `run_list.txt` | Override readout strip pitch [mm] for quick pitch-scan studies |
 | `--crosstalk <0..0.25>` | `0.0` | Linear nearest-neighbor inter-strip capacitive crosstalk fraction (`0.0` = OFF) |
 | `--substrip-bins <N>` | `8` | Sub-strip quadrature bins $M \in [1, 32]$ for exact intra-strip offset induction |

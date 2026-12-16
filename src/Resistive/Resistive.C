@@ -59,6 +59,14 @@ namespace PARSIFAL2{
     const double eps2 = (Enable_FE_Coupling ? std::max(1.0, Resistive_eps_r2) : 1.0) * eps0;
     const double c1   = eps1 / d1; // insulator capacitance per unit area [ns / (Ohm * mm^2)]
     const double R_sq = std::max(1e-6, Resistive_sq_MOhm) * 1e6;
+    // 3D FR4 substrate gap-underpass correction (active when --fe-coupling 1):
+    // open inter-strip gaps reduce effective DLC capacitance by (1 - 0.37 * (1 - w/p)).
+    const double w_mm   = Get_Effective_Strip_Width_mm(pitch);
+    const double g_frac = std::clamp(1.0 - w_mm / pitch, 0.0, 0.95);
+    const double f_cdlc = (Enable_FE_Coupling && Enable_FR4_Underpass)
+                            ? std::max(0.25, 1.0 - 0.37 * g_frac)
+                            : 1.0;
+    const double R_sq_eff = R_sq * f_cdlc;
 
     // Three-segment non-uniform k grid covering slow diffusive modes (k -> 0) and prompt peak (large k).
     // Adapt segment 3 step size to stay safely below Nyquist (dk <= pi / (2.5 * x_max)) for wide pitch / low R_sq.
@@ -98,7 +106,7 @@ namespace PARSIFAL2{
       const double gas_num = std::exp(-k * hq) * (1.0 - std::exp(-2.0 * k * (d2 - hq)));
       const double gas_den = (kd2 < 1e-6) ? (2.0 * kd2) : (1.0 - std::exp(-2.0 * kd2));
       const double denom = eps1 * coth1 + eps2 * coth2;
-      const double omega = k / (R_sq * denom);
+      const double omega = k / (R_sq_eff * denom);
       step_decay[i] = std::exp(-omega);
       const double Pk = (eps1 * inv_sinh1 / denom) * (gas_num / gas_den);
       p_norm_dk[i] = (Pk / P0) * dk[i] / TMath::Pi();
@@ -145,6 +153,46 @@ namespace PARSIFAL2{
         }
         dst_row[dt] = acc;
         if(dst_mir) dst_mir[dt] = acc;
+      }
+    }
+
+    // 3D Elmer FR4 substrate gap-underpass weighting tail scaled by (1 - w/p)^2:
+    // calibrated to R0(a) 3D perforated Top-Cu Elmer at p=0.40 mm, w=0.15 mm (g_frac=0.625)
+    // and vanishing cleanly at wide pitch (p=1.2-1.6 mm, w/p=0.83-0.88).
+    if(Enable_FE_Coupling && Enable_FR4_Underpass && n_strip_max >= 4){
+      const double scale = std::clamp((g_frac / 0.625) * (g_frac / 0.625), 0.0, 1.5);
+      if(scale > 1e-6){
+        constexpr int kMaxU = 4;
+        const double u_wing[kMaxU + 1] = {
+          0.0,
+          0.0022 * scale,
+          0.0093 * scale,
+          0.0053 * scale,
+          0.0030 * scale
+        };
+        const double u0 = 1.0 - 2.0 * (u_wing[1] + u_wing[2] + u_wing[3] + u_wing[4]);
+        std::vector<double> tbl_out(tbl.size(), 0.0);
+        #pragma omp parallel for schedule(static)
+        for(int s_idx = 0; s_idx < n_steps; s_idx++){
+          for(int m = 0; m < n_sub; m++){
+            const int dst_row = s_idx * n_sub + m;
+            double* dst = &tbl_out[static_cast<size_t>(dst_row) * max_dt];
+            const double* src0 = &tbl[static_cast<size_t>(dst_row) * max_dt];
+            for(int dt = 0; dt < max_dt; dt++) dst[dt] = u0 * src0[dt];
+            for(int d = 1; d <= kMaxU; d++){
+              const double wd = u_wing[d];
+              if(s_idx - d >= 0){
+                const double* srcL = &tbl[static_cast<size_t>((s_idx - d) * n_sub + m) * max_dt];
+                for(int dt = 0; dt < max_dt; dt++) dst[dt] += wd * srcL[dt];
+              }
+              if(s_idx + d < n_steps){
+                const double* srcR = &tbl[static_cast<size_t>((s_idx + d) * n_sub + m) * max_dt];
+                for(int dt = 0; dt < max_dt; dt++) dst[dt] += wd * srcR[dt];
+              }
+            }
+          }
+        }
+        tbl.swap(tbl_out);
       }
     }
     return tbl;
@@ -196,10 +244,16 @@ namespace PARSIFAL2{
       const double cur_rsq = std::max(1e-6, Resistive_sq_MOhm);
       const double cur_eps = Resistive_eps_r1;
       const double cur_hq = Resistive_hq_mm;
-      const double c_dlc = (cur_eps * eps0) / cur_d1 + (cur_eps2 * eps0) / cur_d2;
-      const double sigma_max_mm = std::sqrt(2.0 * static_cast<double>(max_dt) / (cur_rsq * 1e6 * c_dlc));
       const double min_pitch = (pitch_x > 0.0 && pitch_y > 0.0) ? std::min(pitch_x, pitch_y)
                              : (pitch_x > 0.0 ? pitch_x : pitch_y);
+      const double g_frac_min = (min_pitch > 0.0)
+                                  ? std::clamp(1.0 - Get_Effective_Strip_Width_mm(min_pitch) / min_pitch, 0.0, 0.95)
+                                  : 0.0;
+      const double f_cdlc_min = (Enable_FE_Coupling && Enable_FR4_Underpass)
+                                  ? std::max(0.25, 1.0 - 0.37 * g_frac_min)
+                                  : 1.0;
+      const double c_dlc = f_cdlc_min * ((cur_eps * eps0) / cur_d1 + (cur_eps2 * eps0) / cur_d2);
+      const double sigma_max_mm = std::sqrt(2.0 * static_cast<double>(max_dt) / (cur_rsq * 1e6 * c_dlc));
       int n_strip_resistive = 7;
       if(min_pitch > 0.0){
         const int needed = static_cast<int>(std::ceil((4.5 * sigma_max_mm) / min_pitch)) + 2;
@@ -210,7 +264,7 @@ namespace PARSIFAL2{
          n_sub != cached_n_sub || n_strip_resistive != cached_n_strip ||
          cur_rsq != cached_rsq || cur_d1 != cached_d1 || cur_eps != cached_eps_r1 ||
          cur_hq != cached_hq || cur_d2 != cached_d2 || cur_eps2 != cached_eps_r2 ||
-         Enable_FE_Coupling != cached_fe_coupling){
+         Enable_FE_Coupling != cached_fe_coupling || Enable_FR4_Underpass != cached_fr4_underpass){
         cached_kernel_x = BuildRieglerKernelTable(pitch_x, n_strip_resistive, max_dt, n_sub);
         cached_kernel_y = BuildRieglerKernelTable(pitch_y, n_strip_resistive, max_dt, n_sub);
         cached_pitch_x = pitch_x;
@@ -224,6 +278,7 @@ namespace PARSIFAL2{
         cached_d2 = cur_d2;
         cached_eps_r2 = cur_eps2;
         cached_fe_coupling = Enable_FE_Coupling;
+        cached_fr4_underpass = Enable_FR4_Underpass;
         kernel_cache_valid = true;
       }
       const std::vector<double>& kernel_x = cached_kernel_x;

@@ -56,6 +56,15 @@ namespace PARSIFAL2{
   inline double Fanout_Length_cm        = 10.0;  // Ungrounded FR4 fan-out trace length [cm] (0 = disable fan-out contribution)
   inline double FE_R_in_Ohm             = -1.0;  // CSA input resistance [Ohm] (<=0 = auto per ASIC: APV=350, TIGER=180, TORA=200)
   inline double FE_C_in_pF              = -1.0;  // CSA effective input capacitance [pF] (<=0 = auto per ASIC: APV=220, TIGER=300, TORA=250)
+  inline bool   Enable_FR4_Underpass    = true;  // 3D FR4 substrate gap-underpass correction in Riegler kernel when Enable_FE_Coupling=true
+  inline bool   Enable_FE_Sat_Collapse  = true;  // Nonlinear CSA virtual-ground collapse in saturation in Readout::Apply_FE_Coupling() (active when Enable_FE_Coupling=true)
+  inline double FE_Q_sat_fC             = -1.0;  // CSA saturation charge threshold [fC] for virtual-ground collapse (<=0 = auto per ASIC)
+  inline double Get_Effective_FE_Q_sat_fC(int electronics) {
+    if(FE_Q_sat_fC > 0.0) return FE_Q_sat_fC;
+    if(electronics == 1) return 49.0; // TIGER
+    if(electronics == 2) return 65.0; // TORA
+    return 67.0;                      // APV25
+  }
   inline double Get_Effective_Strip_Width_mm(double pitch_mm) {
     if(Strip_Width_mm > 0.0) {
       return (pitch_mm > 0.0) ? std::min(Strip_Width_mm, 0.95 * pitch_mm) : Strip_Width_mm;
@@ -118,8 +127,8 @@ namespace PARSIFAL2{
     const double C_m1_act    = c_m1_per_cm * L_cm;
     const double C_m2_act    = 0.19 * C_m1_act * std::exp(-0.75 * std::max(0.0, p_mm - 0.4));
 
-    // 4. Ungrounded FR4 fan-out (0.341 pF/cm mutual, 0.95 pF/cm gnd) + Panasonic AXK6SA3677YG connector
-    const double C_gnd_fan = 0.95 * L_fan + 1.5;
+    // 4. Ungrounded buried FR4 fan-out (0.341 pF/cm mutual, 0.098 pF/cm gnd, R0(b)) + Panasonic AXK6SA3677YG connector
+    const double C_gnd_fan = 0.098 * L_fan + 1.5;
     const double C_m1_fan  = 0.341 * L_fan + 0.288;
     const double C_m2_fan  = 0.065 * L_fan + 0.040;
 

@@ -1648,24 +1648,28 @@ namespace PARSIFAL2{
       const double c1 = -cap.C_m1;
       const double c2 = -cap.C_m2;
 
-      // Backward-Euler matrix M = C / dt + (1 / R_eff) * I (symmetric positive-definite, bandwidth 2)
-      const double d0 = c0 / dt + inv_Reff;
+      // Backward-Euler matrix M = C / dt + diag(active[i] ? 1/R_eff : 0) (SPD, bandwidth 2)
       const double d1 = c1 / dt;
       const double d2 = c2 / dt;
 
       // Banded Cholesky factorization L * L^T = M (l0[i]=L_{i,i}, l1[i]=L_{i,i-1}, l2[i]=L_{i,i-2})
       std::vector<double> l0(m, 0.0), l1(m, 0.0), l2(m, 0.0);
-      for(int i = 0; i < m; i++){
-        if(i >= 2) l2[i] = d2 / l0[i - 2];
-        if(i >= 1){
-          const double s1 = d1 - ((i >= 2) ? l2[i] * l1[i - 1] : 0.0);
-          l1[i] = s1 / l0[i - 1];
+      std::vector<uint8_t> active(m, 1);
+      auto factor_cholesky = [&]() {
+        for(int i = 0; i < m; i++){
+          const double diag_i = (c0 / dt) + (active[i] ? inv_Reff : 0.0);
+          if(i >= 2) l2[i] = d2 / l0[i - 2];
+          if(i >= 1){
+            const double s1 = d1 - ((i >= 2) ? l2[i] * l1[i - 1] : 0.0);
+            l1[i] = s1 / l0[i - 1];
+          }
+          const double s0 = diag_i
+                          - ((i >= 1) ? l1[i] * l1[i] : 0.0)
+                          - ((i >= 2) ? l2[i] * l2[i] : 0.0);
+          l0[i] = std::sqrt(std::max(1e-30, s0));
         }
-        const double s0 = d0
-                        - ((i >= 1) ? l1[i] * l1[i] : 0.0)
-                        - ((i >= 2) ? l2[i] * l2[i] : 0.0);
-        l0[i] = std::sqrt(std::max(1e-30, s0));
-      }
+      };
+      factor_cholesky();
 
       // Direct pointers to channel current buffers for the active block
       std::vector<double*> bufs(m, nullptr);
@@ -1673,16 +1677,32 @@ namespace PARSIFAL2{
         bufs[i] = channel[view_chs[k_lo + i]]->Get_Histo_cur_buffer()->GetArray();
       }
 
+      // Optional nonlinear CSA virtual-ground collapse in saturation (Q_csa >= Q_sat -> I_csa = 0)
+      const double q_sat_fc = Enable_FE_Sat_Collapse
+                                ? Get_Effective_FE_Q_sat_fC(elec)
+                                : 1e30;
+
       // Time-march coupled circuit ODE over [n_ns_buffer + 1 .. total_ns]
       std::vector<double> V(m, 0.0), Q_csa(m, 0.0), rhs(m, 0.0), y(m, 0.0), V_new(m, 0.0);
       for(int it = n_ns_buffer + 1; it <= total_ns; it++){
+        if(Enable_FE_Sat_Collapse){
+          bool changed = false;
+          for(int i = 0; i < m; i++){
+            const uint8_t want = (Q_csa[i] < q_sat_fc) ? 1 : 0;
+            if(want != active[i]){
+              active[i] = want;
+              changed = true;
+            }
+          }
+          if(changed) factor_cholesky();
+        }
         for(int i = 0; i < m; i++){
           double cv = c0 * V[i];
           if(i >= 1)     cv += c1 * V[i - 1];
           if(i + 1 < m)  cv += c1 * V[i + 1];
           if(i >= 2)     cv += c2 * V[i - 2];
           if(i + 2 < m)  cv += c2 * V[i + 2];
-          rhs[i] = (cv / dt) + c_q * Q_csa[i] + bufs[i][it];
+          rhs[i] = (cv / dt) + (active[i] ? c_q * Q_csa[i] : 0.0) + bufs[i][it];
         }
         // Forward substitution L * y = rhs
         for(int i = 0; i < m; i++){
@@ -1701,7 +1721,7 @@ namespace PARSIFAL2{
         // Update CSA current, integrated charge, and write back I_csa(t) into cur_buffer
         for(int i = 0; i < m; i++){
           V[i] = V_new[i];
-          const double i_csa = (V[i] - inv_Cin * Q_csa[i]) * inv_Reff;
+          const double i_csa = active[i] ? ((V[i] - inv_Cin * Q_csa[i]) * inv_Reff) : 0.0;
           Q_csa[i] += dt * i_csa;
           bufs[i][it] = i_csa;
         }

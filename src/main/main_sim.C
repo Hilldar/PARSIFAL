@@ -262,9 +262,11 @@ static void Write_InfoSim(const string& info_path,
     const double c_in = Get_Effective_FE_C_in_pF(elec_code);
     const double eta_cap = (c_in > 0.0) ? (c_in / (c_in + cap.C_self)) : 1.0;
     info << "FE Coupling (R3+R4)        : ON"
-         << Form(" (w=%.3f mm, L=%.1f cm, L_fan=%.1f cm, C_self=%.1f pF [C_gnd=%.1f, C_m1=%.2f, C_m2=%.2f], R_in=%.0f Ohm, C_in=%.0f pF, eta_cap=%.3f)",
+         << Form(" (w=%.3f mm, L=%.1f cm, L_fan=%.1f cm, C_self=%.1f pF [C_gnd=%.1f, C_m1=%.2f, C_m2=%.2f], R_in=%.0f Ohm, C_in=%.0f pF, eta_cap=%.3f, FR4_underpass=%s, SatCollapse=%s",
                  cap.w_mm, Strip_Length_cm, Fanout_Length_cm,
-                 cap.C_self, cap.C_gnd, cap.C_m1, cap.C_m2, r_in, c_in, eta_cap) << "\n";
+                 cap.C_self, cap.C_gnd, cap.C_m1, cap.C_m2, r_in, c_in, eta_cap,
+                 Enable_FR4_Underpass ? "ON" : "OFF",
+                 Enable_FE_Sat_Collapse ? Form("ON(Qsat=%.1ffC)", Get_Effective_FE_Q_sat_fC(elec_code)) : "OFF") << ")\n";
   } else {
     info << "FE Coupling (R3+R4)        : OFF\n";
   }
@@ -506,6 +508,9 @@ static void PrintUsage(const char* prog) {
        << "  --fanout-length <cm>     Ungrounded FR4 fan-out length [cm] for R3+R4 capacitance (default 10.0; 0 disables)\n"
        << "  --fe-rin <Ohm>           CSA input resistance [Ohm] (<=0 = auto per ASIC: APV=350, TIGER=180, TORA=200)\n"
        << "  --fe-cin <pF>            CSA input capacitance [pF] (<=0 = auto per ASIC: APV=220, TIGER=300, TORA=250)\n"
+       << "  --fr4-underpass <0|1>    3D FR4 substrate gap-underpass correction in Riegler kernel when --fe-coupling 1 (default 1 = ON)\n"
+       << "  --fe-sat-collapse <0|1>  Nonlinear CSA virtual-ground collapse in saturation when --fe-coupling 1 (default 1 = ON)\n"
+       << "  --fe-qsat <fC>           CSA saturation charge threshold [fC] for --fe-sat-collapse 1 (<=0 = auto: APV=67, TIGER=49, TORA=65)\n"
        << "  --strip-pitch <mm>       Override Strip_Pitch [mm] from run_list.txt\n"
        << "  --substrip-bins <N>      Sub-strip bins for resistive induction (1..32, default 8)\n"
        << "  --ion-tail-mode <0|1|2>  Ion tail shape: 2 = box+exp (default), 1 = exponential, 0 = boxcar\n"
@@ -591,6 +596,9 @@ int main(int argc, char* argv[]){
       else if(arg == "--fanout-length"){ if(!need_val(arg)) return 1; Fanout_Length_cm = stod(argv[++i]); if(Fanout_Length_cm < 0.0){ cerr << "ERROR: --fanout-length must be >= 0 cm" << endl; return 1; } }
       else if(arg == "--fe-rin"){ if(!need_val(arg)) return 1; FE_R_in_Ohm = stod(argv[++i]); }
       else if(arg == "--fe-cin"){ if(!need_val(arg)) return 1; FE_C_in_pF = stod(argv[++i]); }
+      else if(arg == "--fr4-underpass"){ if(!need_val(arg)) return 1; Enable_FR4_Underpass = (stoi(argv[++i]) != 0); }
+      else if(arg == "--fe-sat-collapse"){ if(!need_val(arg)) return 1; Enable_FE_Sat_Collapse = (stoi(argv[++i]) != 0); }
+      else if(arg == "--fe-qsat"){ if(!need_val(arg)) return 1; FE_Q_sat_fC = stod(argv[++i]); }
       else if(arg == "--strip-pitch"){ if(!need_val(arg)) return 1; g_override_strip_pitch = stod(argv[++i]); if(g_override_strip_pitch <= 0.0){ cerr << "ERROR: --strip-pitch must be > 0 mm" << endl; return 1; } }
       else if(arg == "--substrip-bins"){ if(!need_val(arg)) return 1; Resistive_SubStrip_Bins = stoi(argv[++i]); }
       else if(arg == "--ion-tail-mode"){ if(!need_val(arg)) return 1; Ion_Tail_Mode = stoi(argv[++i]); }
