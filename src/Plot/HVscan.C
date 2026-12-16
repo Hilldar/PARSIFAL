@@ -48,6 +48,32 @@ const double g_exp_tiger[kSizeTIGER]   = {33.1818, 51.3402, 79.4357, 122.906, 19
 const double hv_exp_tiger[kSizeTIGER]  = {400, 420, 440, 460, 480, 500, 520, 540, 560, 580, 600, 620, 640, 660, 680};
 const double ehv_exp_tiger[kSizeTIGER] = {0};
 
+// TB2021 R_sq scan (APV25, p = 0.4 mm, HV = 660 V, G = 9700)
+const int kSizeTB2021 = 3;
+const double x_exp_tb2021[kSizeTB2021]  = {10.0, 40.0, 80.0}; // R_sq [MOhm/sq]
+const double ex_exp_tb2021[kSizeTB2021] = {0.0, 0.0, 0.0};
+const double q_exp_tb2021[kSizeTB2021]  = {124.2, 124.2, 124.2}; // Nominal 660 V APV25 cluster charge [fC]
+const double eq_exp_tb2021[kSizeTB2021] = {12.4, 12.4, 12.4};
+const double s_exp_tb2021[kSizeTB2021]  = {5.70, 5.20, 5.20};
+const double es_exp_tb2021[kSizeTB2021] = {0.50, 0.50, 0.50};
+const double e_exp_tb2021[kSizeTB2021]  = {0.94, 0.94, 0.94};
+const double ee_exp_tb2021[kSizeTB2021] = {0.02, 0.02, 0.02};
+const double r_exp_tb2021[kSizeTB2021]  = {45.0, 45.0, 45.0}; // Total resolution with sigma_tel = 30 um [um]
+const double er_exp_tb2021[kSizeTB2021] = {5.0, 5.0, 5.0};
+
+// TB2022 strip pitch scan (APV25, HV = 680 V, R_sq ~ 32.5 MOhm/sq)
+const int kSizeTB2022 = 4;
+const double x_exp_tb2022[kSizeTB2022]  = {0.4, 0.8, 1.2, 1.6}; // Strip pitch [mm]
+const double ex_exp_tb2022[kSizeTB2022] = {0.0, 0.0, 0.0, 0.0};
+const double q_exp_tb2022[kSizeTB2022]  = {175.0, 120.0, 100.0, 84.0};
+const double eq_exp_tb2022[kSizeTB2022] = {17.5, 12.0, 10.0, 8.4};
+const double s_exp_tb2022[kSizeTB2022]  = {6.00, 3.35, 2.45, 1.85};
+const double es_exp_tb2022[kSizeTB2022] = {0.60, 0.34, 0.25, 0.19};
+const double e_exp_tb2022[kSizeTB2022]  = {0.94, 0.95, 0.96, 0.96};
+const double ee_exp_tb2022[kSizeTB2022] = {0.02, 0.02, 0.02, 0.02};
+const double r_exp_tb2022[kSizeTB2022]  = {56.0, 124.0, 225.0, 310.0}; // Total resolution with telescope [um]
+const double er_exp_tb2022[kSizeTB2022] = {5.0, 10.0, 15.0, 20.0};
+
 static string TrimStr(const string& s) {
   size_t a = s.find_first_not_of(" \t\r\n");
   if (a == string::npos) return "";
@@ -535,8 +561,34 @@ void HVscan(TString mode = "APV",
     g_ref = g_exp_apv; hv_ref = hv_exp_apv;
     n_ref = kSizeAPV;
     plot_title = "HV scan SIM (TORA)";
+  } else if (mode == "TB2021") {
+    if (plot_exp) {
+      TGraphErrors* g_xQ_exp = MakeStyledGraph(kSizeTB2021, x_exp_tb2021, q_exp_tb2021, ex_exp_tb2021, eq_exp_tb2021, kBlack, 20);
+      mg_hvQ->Add(g_xQ_exp);
+      mg_hvS->Add(MakeStyledGraph(kSizeTB2021, x_exp_tb2021, s_exp_tb2021, ex_exp_tb2021, es_exp_tb2021, kBlack, 20));
+      mg_hvE->Add(MakeStyledGraph(kSizeTB2021, x_exp_tb2021, e_exp_tb2021, ex_exp_tb2021, ee_exp_tb2021, kBlack, 20));
+      mg_hvR->Add(MakeStyledGraph(kSizeTB2021, x_exp_tb2021, r_exp_tb2021, ex_exp_tb2021, er_exp_tb2021, kBlack, 20));
+      leg->AddEntry(g_xQ_exp, "Experimental data - TB2021 (660 V)", "lp");
+      q_exp = q_exp_tb2021; s_exp = s_exp_tb2021; e_exp = e_exp_tb2021; r_exp = r_exp_tb2021;
+    }
+    g_ref = x_exp_tb2021; hv_ref = x_exp_tb2021;
+    n_ref = kSizeTB2021;
+    plot_title = plot_exp ? "R_{sq} scan SIM + EXP (TB2021, 660 V)" : "R_{sq} scan SIM (TB2021)";
+  } else if (mode == "TB2022") {
+    if (plot_exp) {
+      TGraphErrors* g_xQ_exp = MakeStyledGraph(kSizeTB2022, x_exp_tb2022, q_exp_tb2022, ex_exp_tb2022, eq_exp_tb2022, kBlack, 20);
+      mg_hvQ->Add(g_xQ_exp);
+      mg_hvS->Add(MakeStyledGraph(kSizeTB2022, x_exp_tb2022, s_exp_tb2022, ex_exp_tb2022, es_exp_tb2022, kBlack, 20));
+      mg_hvE->Add(MakeStyledGraph(kSizeTB2022, x_exp_tb2022, e_exp_tb2022, ex_exp_tb2022, ee_exp_tb2022, kBlack, 20));
+      mg_hvR->Add(MakeStyledGraph(kSizeTB2022, x_exp_tb2022, r_exp_tb2022, ex_exp_tb2022, er_exp_tb2022, kBlack, 20));
+      leg->AddEntry(g_xQ_exp, "Experimental data - TB2022 (680 V)", "lp");
+      q_exp = q_exp_tb2022; s_exp = s_exp_tb2022; e_exp = e_exp_tb2022; r_exp = r_exp_tb2022;
+    }
+    g_ref = x_exp_tb2022; hv_ref = x_exp_tb2022;
+    n_ref = kSizeTB2022;
+    plot_title = plot_exp ? "Pitch scan SIM + EXP (TB2022, 680 V)" : "Pitch scan SIM (TB2022)";
   } else {
-    cout << "ERROR: unknown mode '" << mode << "'. Use \"APV\", \"TIGER\", or \"TORA\"." << endl;
+    cout << "ERROR: unknown mode '" << mode << "'. Use \"APV\", \"TIGER\", \"TORA\", \"TB2021\", or \"TB2022\"." << endl;
     return;
   }
 
@@ -583,25 +635,36 @@ void HVscan(TString mode = "APV",
 
   const char* res_ytitle = "Spatial resolution [#mum]";
 
-  DrawPage(c1, mg_QS,    plot_title, "Charge [fC]", "Cluster Size",                       0,   200, 0,   8,       out_pdf + "(", true);
-  DrawPage(c1, mg_QE,    plot_title, "Charge [fC]", "Efficiency",                         0,   200, 0,   1.2,     out_pdf,       false);
-  DrawPage(c1, mg_QR,    plot_title, "Charge [fC]", res_ytitle,                           0,   200, 0,   res_ymax, out_pdf,       false);
-  if (has_t0) {
-    DrawPage(c1, mg_QT,  t0_title,   "Charge [fC]", "Time resolution (Fastest Hit #sigma_{t0}) [ns]", 0, 200, 0, t0_ymax, out_pdf, false, leg_sim);
-  }
-  DrawPage(c1, mg_gainQ, plot_title, "Gain",        "Charge [fC]",                        0, 16000, 0,   200,     out_pdf,       true);
-  DrawPage(c1, mg_gainS, plot_title, "Gain",        "Cluster Size",                       0, 16000, 0,   8,       out_pdf,       true);
-  DrawPage(c1, mg_gainE, plot_title, "Gain",        "Efficiency",                         0, 16000, 0,   1.2,     out_pdf,       false);
-  DrawPage(c1, mg_gainR, plot_title, "Gain",        res_ytitle,                           0, 16000, 0,   res_ymax, out_pdf,       false);
-  if (has_t0) {
-    DrawPage(c1, mg_gainT, t0_title, "Gain",        "Time resolution (Fastest Hit #sigma_{t0}) [ns]", 0, 16000, 0, t0_ymax, out_pdf, false, leg_sim);
-  }
-  DrawPage(c1, mg_hvQ,   plot_title, "HV [V]",      "Charge [fC]",                   hv_xmin,   700, 0,   200,     out_pdf,       true);
-  DrawPage(c1, mg_hvS,   plot_title, "HV [V]",      "Cluster Size",                  hv_xmin,   700, 0,   8,       out_pdf,       true);
-  DrawPage(c1, mg_hvE,   plot_title, "HV [V]",      "Efficiency",                    hv_xmin,   700, 0,   1.2,     out_pdf,       true);
-  DrawPage(c1, mg_hvR,   plot_title, "HV [V]",      res_ytitle,                      hv_xmin,   700, 0,   res_ymax, has_t0 ? out_pdf : (out_pdf + ")"), false);
-  if (has_t0) {
-    DrawPage(c1, mg_hvT, t0_title,   "HV [V]",      "Time resolution (Fastest Hit #sigma_{t0}) [ns]", hv_xmin, 700, 0, t0_ymax, out_pdf + ")", false, leg_sim);
+  if (mode == "TB2021" || mode == "TB2022") {
+    const char* xtitle = (mode == "TB2021") ? "DLC Resistivity R_{sq} [M#Omega/sq]" : "Strip Pitch [mm]";
+    const double xmin  = (mode == "TB2021") ? 0.0 : 0.2;
+    const double xmax  = (mode == "TB2021") ? 90.0 : 1.8;
+    const double rmax  = (mode == "TB2022") ? max(res_ymax, 450.0) : res_ymax;
+    DrawPage(c1, mg_hvQ, plot_title, xtitle, "Charge [fC]",   xmin, xmax, 0, 220,  out_pdf + "(", true);
+    DrawPage(c1, mg_hvS, plot_title, xtitle, "Cluster Size",  xmin, xmax, 0, 8,    out_pdf,       true);
+    DrawPage(c1, mg_hvE, plot_title, xtitle, "Efficiency",    xmin, xmax, 0, 1.2,  out_pdf,       true);
+    DrawPage(c1, mg_hvR, plot_title, xtitle, res_ytitle,      xmin, xmax, 0, rmax, out_pdf + ")", false);
+  } else {
+    DrawPage(c1, mg_QS,    plot_title, "Charge [fC]", "Cluster Size",                       0,   200, 0,   8,       out_pdf + "(", true);
+    DrawPage(c1, mg_QE,    plot_title, "Charge [fC]", "Efficiency",                         0,   200, 0,   1.2,     out_pdf,       false);
+    DrawPage(c1, mg_QR,    plot_title, "Charge [fC]", res_ytitle,                           0,   200, 0,   res_ymax, out_pdf,       false);
+    if (has_t0) {
+      DrawPage(c1, mg_QT,  t0_title,   "Charge [fC]", "Time resolution (Fastest Hit #sigma_{t0}) [ns]", 0, 200, 0, t0_ymax, out_pdf, false, leg_sim);
+    }
+    DrawPage(c1, mg_gainQ, plot_title, "Gain",        "Charge [fC]",                        0, 16000, 0,   200,     out_pdf,       true);
+    DrawPage(c1, mg_gainS, plot_title, "Gain",        "Cluster Size",                       0, 16000, 0,   8,       out_pdf,       true);
+    DrawPage(c1, mg_gainE, plot_title, "Gain",        "Efficiency",                         0, 16000, 0,   1.2,     out_pdf,       false);
+    DrawPage(c1, mg_gainR, plot_title, "Gain",        res_ytitle,                           0, 16000, 0,   res_ymax, out_pdf,       false);
+    if (has_t0) {
+      DrawPage(c1, mg_gainT, t0_title, "Gain",        "Time resolution (Fastest Hit #sigma_{t0}) [ns]", 0, 16000, 0, t0_ymax, out_pdf, false, leg_sim);
+    }
+    DrawPage(c1, mg_hvQ,   plot_title, "HV [V]",      "Charge [fC]",                   hv_xmin,   700, 0,   200,     out_pdf,       true);
+    DrawPage(c1, mg_hvS,   plot_title, "HV [V]",      "Cluster Size",                  hv_xmin,   700, 0,   8,       out_pdf,       true);
+    DrawPage(c1, mg_hvE,   plot_title, "HV [V]",      "Efficiency",                    hv_xmin,   700, 0,   1.2,     out_pdf,       true);
+    DrawPage(c1, mg_hvR,   plot_title, "HV [V]",      res_ytitle,                      hv_xmin,   700, 0,   res_ymax, has_t0 ? out_pdf : (out_pdf + ")"), false);
+    if (has_t0) {
+      DrawPage(c1, mg_hvT, t0_title,   "HV [V]",      "Time resolution (Fastest Hit #sigma_{t0}) [ns]", hv_xmin, 700, 0, t0_ymax, out_pdf + ")", false, leg_sim);
+    }
   }
 
   cout << "Saved multi-page PDF: " << out_pdf << endl;

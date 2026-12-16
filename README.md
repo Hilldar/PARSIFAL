@@ -149,6 +149,11 @@ Each numeric row in `run_list.txt` specifies a **27-column** run configuration:
 ## ChangeLog
 
 ### 2026-12-16
+- **R5 v2 Default Promotion, 1k High-Stat Validation & TB2021/TB2022 Official Plot Modes:**
+  - `src/Common/Common.h`, `src/main/main_sim.C`, `run_list.txt`: promoted R5 v2 physics configuration to default (`Enable_FE_Coupling = true`, `Resistive_sq_MOhm = 45.0`, `Resistive_d1_mm = 0.100`, `Resistive_eps_r1 = 4.2`; production runs `10-59` updated to `GainFctr = 3.30`, `APV_ped = 0.85` on APV `30-43`).
+  - `tests/baseline.json`: regenerated deterministic regression baseline for R5 v2 defaults and verified bit-for-bit reproducibility across `--threads 2` and `--threads 1` (`4/4 PASS`).
+  - `src/Plot/HVscan.C`: added official `TB2021` (`R_sq = 10/40/80 MOhm/sq` at `660 V`) and `TB2022` (`pitch = 0.4/0.8/1.2/1.6 mm` at `680 V`) experimental reference datasets and 4-page parameter-scan output modes.
+  - High-statistics validation (`N = 1000` events/run): APV `30-39` (`S_RMSE = 0.315`, `R_RMSE = 7.6 µm`, `RMSE_Qt = 0.0087`), TIGER `10-24` (`S_RMSE = 0.175`, `E_RMSE = 0.060`), TORA `50-59`, TB2021 (`S_RMSE = 0.375`, `R_RMSE = 5.4 µm`), and TB2022 (`R_RMSE = 20.5 µm`, `E_RMSE = 0.018`).
 - **R5 v2: Per-Channel CSA Saturation Ballistic Headroom, APV25-S1 Saturation Undershoot & 2D Local DLC Self-Charging (`--fe-coupling 1`):**
   - `src/Common/Common.h`, `src/main/main_sim.C`: added `FE_Q_sat_Ballistic_Factor = 1.15` (`--fe-qsat-k <val>`), `Enable_APV_Sat_Undershoot = true` (`--apv-sat-undershoot <0|1>`), and `Enable_DLC_SelfCharging = true` (`--dlc-self-charging <0|1>`), all active when `--fe-coupling 1`.
   - `src/Readout/Readout.h`, `src/Readout/Readout.C`: added `Sample_Channel_Params()` (preserving `--fe-coupling 0` RNG sequence); updated `Apply_FE_Coupling()` to clamp per-channel CSA saturation at `k_bal * q_sat_ch[i]` with a one-sided complementarity clamp (blocking only `I_csa > 0`), restoring APV (`67.0 fC`) and TIGER (`47.7–50.8 fC`) saturation peaks and upper tails; added causal rail-bounded APV25-S1 saturation undershoot recovery (`u_max = 0.150 * q_sat`) in `Get_Charge_APV()`, reproducing the `-0.014..-0.017` negative `Q(t)` tail at `500–675 ns`.

@@ -502,7 +502,7 @@ static void PrintUsage(const char* prog) {
        << "  --resistive-eps <val>    Override Resistive_eps_r1 from run_list.txt (default 3.5)\n"
        << "  --resistive-hq <mm>      Override Resistive_hq_mm [mm] from run_list.txt (default 0.103)\n"
        << "  --crosstalk <0..0.25>    Nearest-neighbor inter-strip capacitive crosstalk fraction (default 0.0)\n"
-       << "  --fe-coupling <0|1>      Enable R3+R4 unified Top-Cu Riegler + coupled multi-strip CSA circuit ODE (default 0 = OFF)\n"
+       << "  --fe-coupling <0|1>      Enable R3+R4+R5 unified Top-Cu Riegler + coupled multi-strip CSA circuit ODE (default 1 = ON)\n"
        << "  --resistive-d2 <mm>      Perforated Top-Cu ground plane height above DLC [mm] when --fe-coupling 1 (default 0.050)\n"
        << "  --resistive-eps2 <val>   Effective permittivity of perforated Top-Cu Kapton when --fe-coupling 1 (default 2.86)\n"
        << "  --strip-width <mm>       Readout strip width [mm] for R3+R4 capacitance (<=0 = auto from pitch table: 0.15/0.60/1.00/1.40)\n"

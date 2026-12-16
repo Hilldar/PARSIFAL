@@ -42,13 +42,13 @@ namespace PARSIFAL2{
   inline bool   Gaussian_Noise_APV_TIGER = true;  // Calibrated i.i.d. Gaussian white noise + calibration cache for APV/TIGER (default ON; disable with --gaussian-noise 0; always ON for TORA)
   inline bool   Recalib_Noise           = false; // Force noise recalibration ignoring src/Electronics/noise_calib.txt cache
   inline bool   APV_Clock_Jitter        = false; // Common-mode per-event 40 MHz (25 ns) APV25 clock phase jitter (default OFF = trigger-TDC phase compensated; enable with --apv-clock-jitter 1)
-  inline double Resistive_sq_MOhm       = 82.5;  // DLC surface resistivity [MOhm/sq]
-  inline double Resistive_d1_mm         = 0.050; // Insulator thickness [mm] between readout strips and DLC (50-100 um prepreg)
-  inline double Resistive_eps_r1        = 3.5;   // Insulator relative permittivity (Kapton/prepreg)
+  inline double Resistive_sq_MOhm       = 45.0;  // DLC surface resistivity [MOhm/sq]
+  inline double Resistive_d1_mm         = 0.100; // Insulator thickness [mm] between readout strips and DLC (100 um prepreg)
+  inline double Resistive_eps_r1        = 4.2;   // Insulator relative permittivity (FR4/prepreg)
   inline double Resistive_hq_mm         = 0.103; // Effective avalanche height above DLC [mm]
   inline double Capacitive_Crosstalk    = 0.0;   // Linear nearest-neighbor inter-strip capacitive crosstalk fraction (0 = off)
-  // Unified R3 + R4 front-end & 3D u-RWELL stratigraphy coupling (--fe-coupling <0|1>, default 0 = OFF)
-  inline bool   Enable_FE_Coupling      = false; // Master switch: Top-Cu grounded Riegler kernel (R3) + coupled multi-strip CSA circuit ODE (R3+R4)
+  // Unified R3 + R4 + R5 front-end & 3D u-RWELL stratigraphy coupling (--fe-coupling <0|1>, default 1 = ON)
+  inline bool   Enable_FE_Coupling      = true;  // Master switch: Top-Cu grounded Riegler kernel (R3) + coupled multi-strip CSA circuit ODE (R3+R4+R5)
   inline double Resistive_d2_mm         = 0.050; // Perforated Top-Cu ground plane height above DLC [mm] (50 um Kapton; used when Enable_FE_Coupling=true)
   inline double Resistive_eps_r2        = 2.86;  // Effective permittivity of perforated 50 um Kapton (eps_r=3.4, 70/50 um holes, 140 um hex pitch)
   inline double Strip_Width_mm          = -1.0;  // Readout strip width [mm] (<=0 = auto from IDEA u-RWELL pitch table: 0.4->0.15, 0.8->0.60, 1.2->1.00, 1.6->1.40)
