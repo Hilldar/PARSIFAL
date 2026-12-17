@@ -1,6 +1,12 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-17] - RF / AI (Gain-Slope/Pivot Defaults, Statistical Error Bars in src/Plot & Skill Sync)
+- `src/main/main_sim.C`, `PARSIFAL_GUIDE.md`: promoted Garfield++ 3D-validated HV gain-slope scaling (`--gain-slope 1.14`, `--gain-pivot 4000.0`) to default. High-statistics validation (`N = 1000`, `--seed 12345`): APV `30-39` (`Q_rel 11.58% -> 7.50%`, `S_RMSE 0.315 -> 0.190`, `R_RMSE = 7.8 um`, `E_RMSE 0.117 -> 0.080`, `RMSE_Qt 0.0087 -> 0.0082`), TIGER `10-24` (`Q_rel 14.80% -> 9.25%` / `7.62%` on 6+ pts, `S_RMSE 0.175 -> 0.158`, `R_RMSE 44.0 -> 30.3 um`, `E_RMSE 0.060 -> 0.050`).
+- `tests/baseline.json`: regenerated deterministic regression baseline and verified `4/4 PASS` bit-for-bit across `--threads 2` and `--threads 1`.
+- `src/Plot/HVscan.C`, `src/Plot/AngleScan.C`: replaced fixed 5% error bars with single-pass statistical uncertainties (`MeasureRunErrors` / `MeasureAngleRunErrors`: SEM on `Q`/`Size`/`RatioQ`, binomial on `Eff`, sigma/kurtosis-aware error propagated through `sigma_tel = 30 um` on `R`, and `sigma_t0` error) with `val +/- err` terminal printout.
+- `.agents/skills/parsifal-compare-plot/SKILL.md`, `.agents/skills/garfield-urwell/SKILL.md`: documented statistical error bars in `src/Plot/` and the 3D microscopic analyzers (`uRWELL_tcoll_attach`, `uRWELL_gain_slope`).
+
 [2026-12-16] - RF / AI (R5 v2 Default Promotion, 1k High-Stat Validation & TB2021/TB2022 Official Plot Modes)
 - `src/Common/Common.h`, `src/main/main_sim.C`, `run_list.txt`: promoted R5 v2 physics configuration to default (`Enable_FE_Coupling = true`, `Resistive_sq_MOhm = 45.0`, `Resistive_d1_mm = 0.100`, `Resistive_eps_r1 = 4.2`; production runs `10-59` updated to `GainFctr = 3.30`, `APV_ped = 0.85` on APV `30-43`).
 - `tests/baseline.json`: regenerated deterministic regression baseline for R5 v2 defaults and verified bit-for-bit reproducibility across `--threads 2` and `--threads 1` (`4/4 PASS`).

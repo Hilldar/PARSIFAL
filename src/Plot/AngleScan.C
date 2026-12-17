@@ -8,12 +8,14 @@
 #include <vector>
 
 #include "TCanvas.h"
+#include "TFile.h"
 #include "TGraphErrors.h"
 #include "TLegend.h"
 #include "TMultiGraph.h"
 #include "TString.h"
 #include "TStyle.h"
 #include "TSystem.h"
+#include "TTree.h"
 
 using namespace std;
 
@@ -101,6 +103,83 @@ struct AngleBounds {
   bool has_eff_tpc = false;
 };
 
+// Statistical uncertainties measured directly from run_angle<ang>.root
+struct AngleRunStatErrors {
+  bool valid = false;
+  int n_total = 0;
+  int n_sig = 0;
+  double eq_read = 0.0;
+  double esize = 0.0;
+  double eratio = 0.0;
+};
+
+static AngleRunStatErrors MeasureAngleRunErrors(const TString& data_dir, int run_id, int angle_deg, int min_entries = 5) {
+  AngleRunStatErrors out;
+  TString root_path = Form("%s/%d/run_angle%d.root", data_dir.Data(), run_id, angle_deg);
+  TFile f(root_path.Data(), "READ");
+  if (f.IsZombie()) return out;
+  TTree* t = dynamic_cast<TTree*>(f.Get("tree"));
+  if (!t || t->GetEntries() <= 0) return out;
+
+  double tot_electron_gained = 0.0;
+  vector<int>* cl_type = nullptr;
+  vector<int>* cl_size = nullptr;
+  vector<double>* cl_charge = nullptr;
+  vector<bool>* cl_high_Q = nullptr;
+
+  if (t->GetBranch("tot_electron_gained")) t->SetBranchAddress("tot_electron_gained", &tot_electron_gained);
+  t->SetBranchAddress("cluster1d_type", &cl_type);
+  t->SetBranchAddress("cluster1d_size", &cl_size);
+  t->SetBranchAddress("cluster1d_charge", &cl_charge);
+  t->SetBranchAddress("cluster1d_high_Q", &cl_high_Q);
+
+  vector<double> v_q, v_s, v_rat;
+  const Long64_t n_entries = t->GetEntries();
+  out.n_total = static_cast<int>(n_entries);
+  v_q.reserve(n_entries);
+  v_s.reserve(n_entries);
+  v_rat.reserve(n_entries);
+
+  for (Long64_t i = 0; i < n_entries; ++i) {
+    t->GetEntry(i);
+    if (!cl_type || !cl_size || !cl_charge || !cl_high_Q) continue;
+    const size_t ncl = cl_size->size();
+    for (size_t c = 0; c < ncl; ++c) {
+      if ((*cl_size)[c] <= 0 || (*cl_type)[c] != 1 || !(*cl_high_Q)[c]) continue;
+      const double q = (*cl_charge)[c];
+      v_q.push_back(q);
+      v_s.push_back(static_cast<double>((*cl_size)[c]));
+      const double q_ind = tot_electron_gained * 1.602176634e-4; // fC
+      if (q_ind > 0.0) v_rat.push_back(q / q_ind);
+      break;
+    }
+  }
+  t->ResetBranchAddresses();
+
+  out.n_sig = static_cast<int>(v_q.size());
+  if (out.n_sig < min_entries) return out;
+
+  auto calc_sem = [](const vector<double>& v) -> double {
+    const size_t m = v.size();
+    if (m < 2) return 0.0;
+    double mean = 0.0;
+    for (double x : v) mean += x;
+    mean /= static_cast<double>(m);
+    double sum2 = 0.0;
+    for (double x : v) {
+      const double d = x - mean;
+      sum2 += d * d;
+    }
+    return sqrt(max(0.0, sum2 / static_cast<double>(m - 1)) / static_cast<double>(m));
+  };
+
+  out.eq_read = calc_sem(v_q);
+  out.esize   = calc_sem(v_s);
+  out.eratio  = (v_rat.size() >= 2) ? calc_sem(v_rat) : 0.0;
+  out.valid   = true;
+  return out;
+}
+
 static bool Add_angle_scan(int run_id, int n_evt_override,
                            int color, int marker_style, int open_marker,
                            const string& label, const TString& data_dir,
@@ -132,30 +211,48 @@ static bool Add_angle_scan(int run_id, int n_evt_override,
     if (!(iss >> Angle >> Qind_MPV >> Qread >> RatioQ >> Size >> CCres >> TPCres >> T0res >> Eff)) {
       continue;
     }
-    int n_evt = (n_evt_override > 0) ? n_evt_override
-                                     : DetectEventCount(data_dir, run_id, static_cast<int>(round(Angle)), n_evt_default);
+    const int ang_int = static_cast<int>(round(Angle));
+    AngleRunStatErrors stat = MeasureAngleRunErrors(data_dir, run_id, ang_int);
+    int n_evt = (n_evt_override > 0)
+                    ? n_evt_override
+                    : (stat.n_total > 0 ? stat.n_total : DetectEventCount(data_dir, run_id, ang_int, n_evt_default));
     float Eff_TPC = -1.0f;
     if (iss >> Eff_TPC) {
       run_has_eff_tpc = true;
       bounds.has_eff_tpc = true;
     }
+    const double n_eff = (stat.n_sig > 1)
+                             ? static_cast<double>(stat.n_sig)
+                             : max(static_cast<double>(Eff) * max(n_evt, 1), 1.0);
     const int n_tpc_est = (Eff_TPC >= 0.0f) ? static_cast<int>(round(Eff_TPC * n_evt)) : -1;
     const bool tpc_stat_ok = (n_tpc_est < 0 || n_tpc_est >= kMinTpcEvents);
+    const double n_tpc_eff = (n_tpc_est > 1) ? static_cast<double>(n_tpc_est) : n_eff;
 
     double cc_tot = (sigma_tel_um > 0.0) ? hypot(static_cast<double>(CCres), sigma_tel_um)
                                          : static_cast<double>(CCres);
     double tpc_tot = (sigma_tel_um > 0.0) ? hypot(static_cast<double>(TPCres), sigma_tel_um)
                                           : static_cast<double>(TPCres);
 
+    const double eq_val   = stat.valid ? stat.eq_read : (Qread * 0.05);
+    const double es_val   = stat.valid ? stat.esize : (Size * 0.05);
+    const double ee_val   = sqrt(max(Eff * (1.0f - Eff), 0.0f) / max(n_evt, 1));
+    const double eetpc_v  = (Eff_TPC >= 0.0f) ? sqrt(max(Eff_TPC * (1.0f - Eff_TPC), 0.0f) / max(n_evt, 1)) : 0.0;
+    const double ecc_intr = CCres / sqrt(2.0 * max(n_eff - 1.0, 1.0));
+    const double ecc_val  = (cc_tot > 0.0) ? (ecc_intr * static_cast<double>(CCres) / cc_tot) : ecc_intr;
+    const double etpc_int = TPCres / sqrt(2.0 * max(n_tpc_eff - 1.0, 1.0));
+    const double etpc_val = (tpc_tot > 0.0) ? (etpc_int * static_cast<double>(TPCres) / tpc_tot) : etpc_int;
+    const double et0_val  = T0res / sqrt(2.0 * max(n_eff - 1.0, 1.0));
+    const double erat_val = (stat.valid && stat.eratio > 0.0) ? stat.eratio : (RatioQ * 0.05);
+
     cout << "  Angle=" << setw(2) << fixed << setprecision(0) << Angle << " deg"
-         << "  Q=" << setprecision(2) << Qread << " fC"
-         << "  S=" << setprecision(3) << Size
-         << "  CC=" << setprecision(1) << cc_tot << " um"
-         << "  uTPC=" << setprecision(1) << tpc_tot << " um"
-         << "  T0res=" << setprecision(1) << T0res << " ns"
-         << "  Eff=" << setprecision(3) << Eff;
+         << "  Q=" << setprecision(2) << Qread << "+/-" << eq_val << " fC"
+         << "  S=" << setprecision(3) << Size << "+/-" << es_val
+         << "  CC=" << setprecision(1) << cc_tot << "+/-" << ecc_val << " um"
+         << "  uTPC=" << setprecision(1) << tpc_tot << "+/-" << etpc_val << " um"
+         << "  T0res=" << setprecision(1) << T0res << "+/-" << et0_val << " ns"
+         << "  Eff=" << setprecision(3) << Eff << "+/-" << ee_val;
     if (Eff_TPC >= 0.0f) {
-      cout << "  Eff_uTPC=" << setprecision(3) << Eff_TPC
+      cout << "  Eff_uTPC=" << setprecision(3) << Eff_TPC << "+/-" << eetpc_v
            << " (N_uTPC=" << n_tpc_est << (tpc_stat_ok ? "" : ", skipped") << ")";
     }
     cout << endl;
@@ -163,29 +260,28 @@ static bool Add_angle_scan(int run_id, int n_evt_override,
     v_ang.push_back(Angle);
     v_eang.push_back(0.0);
     v_q.push_back(Qread);
-    v_eq.push_back(Qread * 0.05);
+    v_eq.push_back(eq_val);
     v_s.push_back(Size);
-    v_es.push_back(Size * 0.05);
+    v_es.push_back(es_val);
     v_e.push_back(Eff);
-    v_ee.push_back(sqrt(max(Eff * (1.0f - Eff), 0.0f) / max(n_evt, 1)));
+    v_ee.push_back(ee_val);
     if (Eff_TPC >= 0.0f) {
       v_etpc_eff.push_back(Eff_TPC);
-      v_eetpc_eff.push_back(sqrt(max(Eff_TPC * (1.0f - Eff_TPC), 0.0f) / max(n_evt, 1)));
+      v_eetpc_eff.push_back(eetpc_v);
     }
     v_cc.push_back(cc_tot);
-    v_ecc.push_back(cc_tot * 0.05);
+    v_ecc.push_back(ecc_val);
     if (tpc_stat_ok) {
       v_ang_tpc.push_back(Angle);
       v_eang_tpc.push_back(0.0);
       v_tpc.push_back(tpc_tot);
-      v_etpc.push_back(tpc_tot * 0.05);
+      v_etpc.push_back(etpc_val);
       bounds.tpc_max = max(bounds.tpc_max, tpc_tot);
     }
     v_t0.push_back(T0res);
-    const double n_eff = max(static_cast<double>(Eff) * max(n_evt, 1), 1.0);
-    v_et0.push_back(T0res / sqrt(2.0 * n_eff));
+    v_et0.push_back(et0_val);
     v_rat.push_back(RatioQ);
-    v_erat.push_back(RatioQ * 0.05);
+    v_erat.push_back(erat_val);
 
     bounds.ang_min = min(bounds.ang_min, static_cast<double>(Angle));
     bounds.ang_max = max(bounds.ang_max, static_cast<double>(Angle));

@@ -164,24 +164,116 @@ static double DetectStripPitch(const TString& data_dir, int run_id, double fallb
   return fallback_pitch;
 }
 
-// Compute truncated Charge-Centroid residual RMS [um] within |dx| < max(0.5, 0.75 * pitch) mm
-// to capture non-Gaussian S-curve/1-strip tails on coarse-pitch strips without far-away noise outliers
-static bool ComputeCCResidualRMS(const TString& data_dir, int run_id, double& rms_um, double& err_um, int min_entries = 35) {
+// Statistical uncertainties measured directly from run_angle0.root for a single run
+struct RunStatErrors {
+  bool valid = false;
+  int n_total = 0;
+  int n_sig = 0;
+  double eq_read = 0.0;   // SEM of cluster1d_charge [fC]
+  double esize = 0.0;     // SEM of cluster1d_size
+  double erms_um = 0.0;   // Unbinned sample-std error (kurtosis-aware) [um]
+  double rms_um = 0.0;    // Unbinned residual RMS [um]
+};
+
+// Single-pass measurement of statistical error bars from run_angle0.root
+// using the same signal selection as main_ana.C (cluster1d_size>0, type==1, high_Q, |dx|<cut_mm)
+static RunStatErrors MeasureRunErrors(const TString& data_dir, int run_id, int min_entries = 5) {
+  RunStatErrors out;
   TString root_path = Form("%s/%d/run_angle0.root", data_dir.Data(), run_id);
   TFile f(root_path.Data(), "READ");
-  if (f.IsZombie()) return false;
+  if (f.IsZombie()) return out;
   TTree* t = dynamic_cast<TTree*>(f.Get("tree"));
-  if (!t || t->GetEntries() <= 0) return false;
+  if (!t || t->GetEntries() <= 0) return out;
+
   const double pitch = DetectStripPitch(data_dir, run_id, 0.4);
   const double cut_mm = max(0.5, 0.75 * pitch);
-  TH1D h("h_cc_rms_tmp", "", 400, -cut_mm, cut_mm);
-  TString cut = Form("cluster1d_size>0 && cluster1d_type==1 && cluster1d_high_Q && "
-                     "abs(cluster1d_positionCC_X-0.5*(ionio_posF[0]+ionio_posI[0]))<%f", cut_mm);
-  t->Draw("cluster1d_positionCC_X-0.5*(ionio_posI[0]+ionio_posF[0])>>h_cc_rms_tmp", cut, "goff");
-  if (h.GetEntries() < min_entries) return false;
-  rms_um = h.GetRMS() * 1000.0;
-  err_um = h.GetRMSError() * 1000.0;
-  return true;
+
+  double ionio_posI[3] = {0, 0, 0};
+  double ionio_posF[3] = {0, 0, 0};
+  vector<int>* cl_type = nullptr;
+  vector<int>* cl_size = nullptr;
+  vector<double>* cl_charge = nullptr;
+  vector<double>* cl_posCC_X = nullptr;
+  vector<bool>* cl_high_Q = nullptr;
+
+  t->SetBranchAddress("ionio_positionI", ionio_posI);
+  t->SetBranchAddress("ionio_positionF", ionio_posF);
+  t->SetBranchAddress("cluster1d_type", &cl_type);
+  t->SetBranchAddress("cluster1d_size", &cl_size);
+  t->SetBranchAddress("cluster1d_charge", &cl_charge);
+  t->SetBranchAddress("cluster1d_positionCC_X", &cl_posCC_X);
+  t->SetBranchAddress("cluster1d_high_Q", &cl_high_Q);
+
+  vector<double> v_q, v_s, v_dx;
+  const Long64_t n_entries = t->GetEntries();
+  out.n_total = static_cast<int>(n_entries);
+  v_q.reserve(n_entries);
+  v_s.reserve(n_entries);
+  v_dx.reserve(n_entries);
+
+  for (Long64_t i = 0; i < n_entries; ++i) {
+    t->GetEntry(i);
+    if (!cl_type || !cl_size || !cl_charge || !cl_posCC_X || !cl_high_Q) continue;
+    const double x_true = 0.5 * (ionio_posI[0] + ionio_posF[0]);
+    const size_t ncl = cl_size->size();
+    for (size_t c = 0; c < ncl; ++c) {
+      if ((*cl_size)[c] <= 0 || (*cl_type)[c] != 1 || !(*cl_high_Q)[c]) continue;
+      const double dx = (*cl_posCC_X)[c] - x_true;
+      if (fabs(dx) < cut_mm) {
+        v_q.push_back((*cl_charge)[c]);
+        v_s.push_back(static_cast<double>((*cl_size)[c]));
+        v_dx.push_back(dx);
+      }
+      break;
+    }
+  }
+  t->ResetBranchAddresses();
+
+  const size_t n = v_q.size();
+  out.n_sig = static_cast<int>(n);
+  if (static_cast<int>(n) < min_entries) return out;
+
+  auto calc_sem = [](const vector<double>& v) -> double {
+    const size_t m = v.size();
+    if (m < 2) return 0.0;
+    double mean = 0.0;
+    for (double x : v) mean += x;
+    mean /= static_cast<double>(m);
+    double sum2 = 0.0;
+    for (double x : v) {
+      const double d = x - mean;
+      sum2 += d * d;
+    }
+    const double var = sum2 / static_cast<double>(m - 1);
+    return sqrt(max(0.0, var) / static_cast<double>(m));
+  };
+
+  out.eq_read = calc_sem(v_q);
+  out.esize   = calc_sem(v_s);
+
+  // Unbinned residual RMS and kurtosis-aware standard error: SE(s) = s * sqrt((2 + kurt_ex) / (4*n))
+  double mean_dx = 0.0;
+  for (double x : v_dx) mean_dx += x;
+  mean_dx /= static_cast<double>(n);
+  double m2 = 0.0, m4 = 0.0;
+  for (double x : v_dx) {
+    const double d = x - mean_dx;
+    const double d2 = d * d;
+    m2 += d2;
+    m4 += d2 * d2;
+  }
+  const double var_dx = m2 / static_cast<double>(n - 1);
+  const double mu2 = m2 / static_cast<double>(n);
+  const double s_mm = sqrt(max(0.0, var_dx));
+  double kurt_ex = 0.0;
+  if (mu2 > 1e-18) {
+    kurt_ex = (m4 / static_cast<double>(n)) / (mu2 * mu2) - 3.0;
+  }
+  const double factor = max(0.2, 2.0 + kurt_ex) / (4.0 * static_cast<double>(n));
+  out.rms_um  = s_mm * 1000.0;
+  out.erms_um = out.rms_um * sqrt(factor);
+  out.valid   = true;
+  return out;
 }
 
 static TGraphErrors* MakeStyledGraph(int n, const double* x, const double* y,
@@ -241,32 +333,43 @@ static void Add_scan_runs(const vector<int>& runs,
         has_summary_dg = (CCres_DG > 0.0f && CCres_DG < 1999.0f);
       }
     }
-    int n_evt = (n_evt_override > 0) ? n_evt_override : DetectEventCount(data_dir, i_run, 1000);
+    RunStatErrors stat = MeasureRunErrors(data_dir, i_run);
+    int n_evt = (n_evt_override > 0)
+                    ? n_evt_override
+                    : (stat.n_total > 0 ? stat.n_total : DetectEventCount(data_dir, i_run, 1000));
+    const double n_eff = (stat.n_sig > 1)
+                             ? static_cast<double>(stat.n_sig)
+                             : max(static_cast<double>(Eff) * max(n_evt, 1), 1.0);
+
+    // Measured statistical uncertainties (fallback to analytic estimates if ROOT tree unavailable)
+    const double eq_val = stat.valid ? stat.eq_read : (Qread * 0.05);
+    const double es_val = stat.valid ? stat.esize : (Size * 0.05);
+    const double ee_val = sqrt(max(Eff * (1.0f - Eff), 0.0f) / max(n_evt, 1));
+    const double et0_val = (Eff > 0.0f && T0res > 0.0f) ? (T0res / sqrt(2.0 * max(n_eff - 1.0, 1.0))) : 0.0;
 
     // Compute active resolution metric (Gaussian core, double-Gaussian effective sigma, or RMS)
     double res_val = CCres;
-    double res_err = 0.05 * CCres;
+    double res_err = CCres / sqrt(2.0 * max(n_eff - 1.0, 1.0));
     bool res_ok = (Eff > 0.0f && CCres > 0.0f && CCres < 1999.0f);
     if (use_res_dg && Eff > 0.0f) {
       if (has_summary_dg) {
         res_val = CCres_DG;
-        const double n_eff_dg = max(static_cast<double>(Eff) * max(n_evt, 1), 1.0);
-        res_err = res_val / sqrt(2.0 * n_eff_dg);
+        res_err = res_val / sqrt(2.0 * max(n_eff - 1.0, 1.0));
         res_ok = true;
       } else if (has_summary_rms) {
         res_val = CCres_RMS;
-        const double n_eff_rms = max(static_cast<double>(Eff) * max(n_evt, 1), 1.0);
-        res_err = res_val / sqrt(2.0 * n_eff_rms);
+        res_err = stat.valid ? stat.erms_um : (res_val / sqrt(2.0 * max(n_eff - 1.0, 1.0)));
         res_ok = true;
       }
     } else if (use_res_rms && Eff > 0.0f) {
       if (has_summary_rms) {
         res_val = CCres_RMS;
-        const double n_eff_rms = max(static_cast<double>(Eff) * max(n_evt, 1), 1.0);
-        res_err = res_val / sqrt(2.0 * n_eff_rms);
+        res_err = stat.valid ? stat.erms_um : (res_val / sqrt(2.0 * max(n_eff - 1.0, 1.0)));
         res_ok = true;
-      } else {
-        res_ok = ComputeCCResidualRMS(data_dir, i_run, res_val, res_err);
+      } else if (stat.valid) {
+        res_val = stat.rms_um;
+        res_err = stat.erms_um;
+        res_ok = true;
       }
     }
     if (res_ok && sigma_tel_um > 0.0) {
@@ -277,25 +380,25 @@ static void Add_scan_runs(const vector<int>& runs,
 
     const char* res_lbl = use_res_dg ? "  R_dg=" : (use_res_rms ? "  R_rms=" : "  R=");
     cout << i_run << " (HV=" << fixed << setprecision(0) << hv_ref[idx] << " V)"
-         << "  Q=" << setprecision(2) << Qread
-         << "  S=" << setprecision(3) << Size
-         << res_lbl << setprecision(1) << (res_ok ? res_val : CCres)
-         << "  T0=" << setprecision(1) << T0res << " ns"
-         << "  E=" << setprecision(3) << Eff << endl;
+         << "  Q=" << setprecision(2) << Qread << "+/-" << eq_val
+         << "  S=" << setprecision(3) << Size << "+/-" << es_val
+         << res_lbl << setprecision(1) << (res_ok ? res_val : CCres) << "+/-" << res_err
+         << "  T0=" << setprecision(1) << T0res << "+/-" << et0_val << " ns"
+         << "  E=" << setprecision(3) << Eff << "+/-" << ee_val << endl;
 
     v_g.push_back(g_ref[idx]);
     v_eg.push_back(0.0);
     v_hv.push_back(hv_ref[idx]);
     v_ehv.push_back(0.0);
     v_q.push_back(Qread);
-    v_eq.push_back(Qread * 0.05);
+    v_eq.push_back(eq_val);
     v_s.push_back(Size);
-    v_es.push_back(Size * 0.05);
+    v_es.push_back(es_val);
     v_e.push_back(Eff);
-    v_ee.push_back(sqrt(max(Eff * (1.0f - Eff), 0.0f) / max(n_evt, 1)));
+    v_ee.push_back(ee_val);
     if (hv_ref[idx] >= min_hv_res && res_ok) {
       v_rq.push_back(Qread);
-      v_req.push_back(Qread * 0.05);
+      v_req.push_back(eq_val);
       v_rg.push_back(g_ref[idx]);
       v_reg.push_back(0.0);
       v_rhv.push_back(hv_ref[idx]);
@@ -306,14 +409,13 @@ static void Add_scan_runs(const vector<int>& runs,
 
     if (Eff > 0.0f && T0res > 0.0f) {
       v_tq.push_back(Qread);
-      v_teq.push_back(Qread * 0.05);
+      v_teq.push_back(eq_val);
       v_tg.push_back(g_ref[idx]);
       v_teg.push_back(0.0);
       v_thv.push_back(hv_ref[idx]);
       v_tehv.push_back(0.0);
       v_t0.push_back(T0res);
-      const double n_eff = max(static_cast<double>(Eff) * max(n_evt, 1), 1.0);
-      v_et0.push_back(T0res / sqrt(2.0 * n_eff));
+      v_et0.push_back(et0_val);
       t0_max = max(t0_max, static_cast<double>(T0res));
     }
 

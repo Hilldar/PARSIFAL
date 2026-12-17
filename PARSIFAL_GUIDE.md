@@ -203,8 +203,8 @@ If `angle_deg` is omitted, `Simulate` launches 7 angles (`0, 5, 7, 10, 15, 20, 3
 | `--it-ratio <0..1>` | `run_list.txt` | Override slow/total charge ratio `IT_ratio` (`0.75` on baseline APV/TIGER/TORA runs) |
 | `--gain-fctr <val>` | `run_list.txt` | Override `GainFctr` (`2.75` on baseline runs) |
 | `--det-gain <val>` | `run_list.txt` | Override nominal mean detector gain `DetGain` |
-| `--gain-slope <beta>` | `1.0` | Scale HV log-gain slope around `--gain-pivot`: $G' = G_0 (G / G_0)^{\beta}$ |
-| `--gain-pivot <G0>` | `-1.0` | Pivot gain $G_0$ for `--gain-slope` scaling (`<= 0` disables) |
+| `--gain-slope <beta>` | `1.14` | Scale HV log-gain slope around `--gain-pivot`: $G' = G_0 (G / G_0)^{\beta}$ |
+| `--gain-pivot <G0>` | `4000.0` | Pivot gain $G_0$ for `--gain-slope` scaling (`<= 0` disables) |
 | `--noise-fc <fC>` | `run_list.txt` | Override input white noise `Noise_fC` [fC] |
 | `--apv-ped <fC>` | `run_list.txt` | Override APV25 MMDAQ v1 pedestal std `APV_ped` (`0` = auto-sync to `Noise_fC`) |
 | `--apv-thr <val>` | `run_list.txt` | Override APV25 threshold multiplier `APV_thr` (`0.8` experimental MMDAQ v1 value on baseline runs) |

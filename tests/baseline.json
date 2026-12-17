@@ -6,16 +6,16 @@
     "nevents": 50,
     "metrics": {
       "angle": 0,
-      "QindMPV": 99.6933,
-      "Qread": 85.8463,
-      "RatioQ": 0.6179,
-      "Size": 3.7778,
-      "CCres": 24.0,
-      "TPCres": 889.0,
-      "T0res": 28.1,
+      "QindMPV": 102.6474,
+      "Qread": 88.052,
+      "RatioQ": 0.6191,
+      "Size": 3.8889,
+      "CCres": 25.0,
+      "TPCres": 943.0,
+      "T0res": 14.3,
       "Eff": 0.9,
-      "Eff_TPC": 0.84,
-      "CCres_RMS": 29.0,
+      "Eff_TPC": 0.88,
+      "CCres_RMS": 30.0,
       "CCres_DG": 29.0
     }
   },
@@ -26,13 +26,13 @@
     "nevents": 50,
     "metrics": {
       "angle": 0,
-      "QindMPV": 71.8959,
-      "Qread": 62.8202,
-      "RatioQ": 0.6193,
+      "QindMPV": 70.7191,
+      "Qread": 62.0642,
+      "RatioQ": 0.6211,
       "Size": 1.9778,
       "CCres": 24.0,
       "TPCres": 32.0,
-      "T0res": 16.9,
+      "T0res": 12.3,
       "Eff": 0.9,
       "Eff_TPC": 0.1,
       "CCres_RMS": 42.0,
@@ -46,17 +46,17 @@
     "nevents": 50,
     "metrics": {
       "angle": 15,
-      "QindMPV": 77.403,
-      "Qread": 70.3131,
-      "RatioQ": 0.6125,
-      "Size": 3.8125,
-      "CCres": 155.0,
-      "TPCres": 218.0,
-      "T0res": 21.8,
-      "Eff": 0.96,
+      "QindMPV": 77.6217,
+      "Qread": 70.4877,
+      "RatioQ": 0.6232,
+      "Size": 3.8723,
+      "CCres": 150.0,
+      "TPCres": 226.0,
+      "T0res": 14.9,
+      "Eff": 0.94,
       "Eff_TPC": 0.82,
-      "CCres_RMS": 174.0,
-      "CCres_DG": 171.0
+      "CCres_RMS": 169.0,
+      "CCres_DG": 168.0
     }
   },
   "TORA": {
@@ -66,17 +66,17 @@
     "nevents": 50,
     "metrics": {
       "angle": 0,
-      "QindMPV": 99.6933,
-      "Qread": 84.6192,
-      "RatioQ": 0.6255,
-      "Size": 2.7333,
-      "CCres": 25.0,
-      "TPCres": 40.0,
-      "T0res": 13.4,
+      "QindMPV": 102.6474,
+      "Qread": 86.5072,
+      "RatioQ": 0.6219,
+      "Size": 2.8222,
+      "CCres": 23.0,
+      "TPCres": 42.0,
+      "T0res": 10.6,
       "Eff": 0.9,
       "Eff_TPC": 0.08,
-      "CCres_RMS": 27.0,
-      "CCres_DG": 28.0
+      "CCres_RMS": 25.0,
+      "CCres_DG": 26.0
     }
   }
 }

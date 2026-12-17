@@ -18,8 +18,8 @@ static double g_override_res_d1 = -1.0;
 static double g_override_res_eps = -1.0;
 static double g_override_res_hq = -1.0;
 static double g_override_det_gain = -1.0;
-static double g_override_gain_slope = 1.0;
-static double g_override_gain_pivot = -1.0;
+static double g_override_gain_slope = 1.14;
+static double g_override_gain_pivot = 4000.0;
 static double g_override_noise_fc = -1.0;
 static double g_override_apv_thr = -1.0;
 static double g_override_tiger_thr_e = -1.0;
@@ -525,8 +525,8 @@ static void PrintUsage(const char* prog) {
        << "  --it-ratio <0..1>        Override IT_ratio from run_list.txt\n"
        << "  --gain-fctr <val>        Override GainFctr from run_list.txt\n"
        << "  --det-gain <val>         Override DetGain from run_list.txt\n"
-       << "  --gain-slope <beta>      Scale HV log-gain slope around --gain-pivot: G' = G0 * (G/G0)^beta (default 1.0)\n"
-       << "  --gain-pivot <G0>        Pivot gain G0 for --gain-slope scaling (default <=0 = disabled)\n"
+       << "  --gain-slope <beta>      Scale HV log-gain slope around --gain-pivot: G' = G0 * (G/G0)^beta (default 1.14)\n"
+       << "  --gain-pivot <G0>        Pivot gain G0 for --gain-slope scaling (default 4000.0; <=0 = disabled)\n"
        << "  --noise-fc <fC>          Override Noise_fC [fC] from run_list.txt\n"
        << "  --apv-ped <fC>           Override APV_ped [fC] from run_list.txt (0 = auto-sync to Noise_fC)\n"
        << "  --apv-thr <val>          Override APV_thr factor from run_list.txt\n"
