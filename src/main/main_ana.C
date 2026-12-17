@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 using namespace std;
@@ -197,11 +198,30 @@ void Run_i(string ifolder, int iangle, bool append = false) {
   if (Check_File(name_ang, intree, infile)) {
     const Long64_t n_total = intree->GetEntries();
     if (n_total > 0) {
-      // Read detector pitch (and number of views) directly from the tree
+      // Read detector pitch (and number of views) directly from the tree;
+      // fall back to info_sim_angle*.txt when geo_pitch1 is not stored in tree.
       double geo_pitch1 = 0.4;
       int geo_numview = 1;
-      if (intree->GetBranch("geo_pitch1")) intree->SetBranchAddress("geo_pitch1", &geo_pitch1);
+      const bool has_pitch_branch = (intree->GetBranch("geo_pitch1") != nullptr);
+      if (has_pitch_branch) intree->SetBranchAddress("geo_pitch1", &geo_pitch1);
       if (intree->GetBranch("geo_numview")) intree->SetBranchAddress("geo_numview", &geo_numview);
+      if (!has_pitch_branch) {
+        ifstream info_in(Form("%s/%i/info_sim_angle%i.txt", data_dir.c_str(), folder, static_cast<int>(iangle)));
+        string line;
+        while (getline(info_in, line)) {
+          if (line.find("Strip Pitch") != string::npos) {
+            const size_t colon = line.find(':');
+            if (colon != string::npos) {
+              istringstream iss(line.substr(colon + 1));
+              double val = 0.0;
+              if (iss >> val && val > 0.0) {
+                geo_pitch1 = val;
+                break;
+              }
+            }
+          }
+        }
+      }
 
       double ionio_posI[4] = {0.0, 0.0, 0.0, 0.0};
       double ionio_posF[4] = {0.0, 0.0, 0.0, 0.0};

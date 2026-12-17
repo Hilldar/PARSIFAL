@@ -592,6 +592,8 @@ void HVscan(TString mode = "APV",
   mode.ToUpper();
   // Disable experimental data overlay automatically when no exp dataset exists (TORA)
   if (mode == "TORA") plot_exp = false;
+  // Use pitch-aware double-Gaussian resolution by default for wide-pitch TB2022 scans
+  if ((mode == "TB2022" || mode == "TB2022_HV") && !use_res_rms) use_res_dg = true;
   cout << "HV scan plot macro - mode: " << mode
        << " (plot_exp=" << (plot_exp ? "true" : "false") << ")" << endl;
 

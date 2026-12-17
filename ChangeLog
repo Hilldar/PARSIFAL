@@ -1,6 +1,14 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-17] - RF / AI (3D Elmer Multi-Pitch C_m1/C_m2 Calibration, TB2022 Pitch-Scan Fix & 1000-Event Validation)
+- `src/Common/Common.h`: recalibrated `C_m1_act` and `C_m2_act` in `Compute_Strip_Capacitances()` against 3D perforated Top-Cu Elmer `StatElecSolver` simulations across `p = 0.4–1.6 mm` (`d1 = 100 um` and `d1 = 50 um`, `ExternalSim/20261217_cm_multipitch_elmer3d/`), replacing the saturating `1 - exp(-w/(2*d_tot))` ansatz (`+19..+65%` error) with coplanar-strip `log(1 + 5.54156 * w/g)` and `exp(-0.52261 * w_mm)` scaling (`max err = 3.94%` on `C_m1`, `4.8%` on `C_m2`).
+- `src/main/main_ana.C`: added fallback reading `"Strip Pitch"` from `info_sim_angle*.txt` when `geo_pitch1` branch is absent from the `tree`, fixing `CCres_DG` fit-range scaling (`±3*pitch`) on wide-pitch runs (`0.8–1.6 mm`).
+- `src/Plot/HVscan.C`: enabled `use_res_dg = true` by default for `TB2022` and `TB2022_HV` modes (unless `--res-rms` is requested).
+- `run_list.txt`: scaled `Noise_fC = 0.588 * APV_ped` across TB2022 runs `300–338` (`0.506/0.882/1.265/1.441 fC`) and tuned `0.8 mm` (`310–318`) pedestal to `APV_ped = 1.50 fC`, resolving both efficiency turn-on and cluster-size calibration.
+- `tests/baseline.json`: regenerated deterministic regression baseline after the `C_m1/C_m2` calibration (`4/4 PASS`).
+- High-statistics TB2022 validation (`300–338`, `N = 1000` events/run, `--seed 12345`, `pdf/HVscan_TB2022_HV_elmer3d_1000evt.pdf`): `0.4 mm` (`Q_rel = 5.62%`, `S_RMSE = 0.172`, `R_RMSE = 11.7 um`, `E_RMSE = 0.091`), `0.8 mm` (`Q_rel = 2.30%`, `S_RMSE = 0.118`, `R_RMSE = 26.0 um`, `E_RMSE = 0.057`), `1.2 mm` (`Q_rel = 11.83%`, `S_RMSE = 0.206`, `R_RMSE = 64.0 um`, `E_RMSE = 0.067`), `1.6 mm` (`Q_rel = 12.96%`, `S_RMSE = 0.230`, `R_RMSE = 118.4 um`, plateau `640–680 V` `298–333 um` vs EXP `310 um`, `E_RMSE = 0.072`).
+
 [2026-12-17] - RF / AI (TB2021/TB2022 Full HV Scans, HVscan.C Multi-Curve Modes & CSA Saturation Conductance Knob)
 - `run_list.txt`: added 60 new APV25 runs for full HV parameter scans (`300-338`: TB2022 pitch scan `0.4/0.8/1.2/1.6 mm` × 9 HV `520-680 V`, `R_sq = 32.5 MOhm/sq`; `400-435`: TB2021 DLC resistivity scan `10/40/80/80 MOhm/sq` × 6 HV `520-660 V`, `p = 0.4 mm`), with `APV_ped = Noise_fC`, `APV_thr = 0.8`, and per-chamber tuned gains (`p = 0.4 mm` `300-308` unchanged).
 - `src/Plot/HVscan.C`, `.agents/skills/parsifal-compare-plot/SKILL.md`: added official `"TB2021_HV"` and `"TB2022_HV"` multi-curve HV scan plot modes with paired EXP/SIM colors and per-curve RMSE reporting.
