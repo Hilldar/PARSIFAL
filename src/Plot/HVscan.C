@@ -74,6 +74,68 @@ const double ee_exp_tb2022[kSizeTB2022] = {0.02, 0.02, 0.02, 0.02};
 const double r_exp_tb2022[kSizeTB2022]  = {56.0, 124.0, 225.0, 310.0}; // Total resolution with telescope [um]
 const double er_exp_tb2022[kSizeTB2022] = {5.0, 10.0, 15.0, 20.0};
 
+// TB2021 full HV scan (4 chambers: 10, 40, 80(1), 80(2) MOhm/sq; HV = 520..660 V; Q converted via 30 ADC/fC)
+const int kSizeTB2021HV = 6;
+const double hv_exp_tb2021_hv[kSizeTB2021HV]  = {520, 550, 610, 630, 640, 660};
+const double ehv_exp_tb2021_hv[kSizeTB2021HV] = {0};
+const double q_exp_tb2021_hv[4][kSizeTB2021HV] = {
+  {7.0, 19.0, 54.3, 80.0,  92.3, 126.0}, // 10 MOhm/sq
+  {6.7, 19.3, 55.0, 80.0,  91.7, 119.3}, // 40 MOhm/sq
+  {7.0, 21.0, 63.7, 88.3, 102.0, 129.3}, // 80 MOhm/sq (1)
+  {6.7, 19.7, 58.7, 80.0,  94.0, 120.0}  // 80 MOhm/sq (2)
+};
+const double s_exp_tb2021_hv[4][kSizeTB2021HV] = {
+  {1.57, 2.50, 4.03, 4.76, 5.06, 5.75},
+  {1.48, 2.11, 3.24, 4.11, 4.43, 5.15},
+  {1.38, 2.02, 3.24, 4.16, 4.57, 5.36},
+  {1.37, 2.02, 3.21, 3.92, 4.36, 5.16}
+};
+const double e_exp_tb2021_hv[4][kSizeTB2021HV] = {
+  {0.585, 0.960, 0.960, 0.940, 0.955, 0.945},
+  {0.895, 0.975, 0.960, 0.950, 0.950, 0.945},
+  {0.920, 0.975, 0.960, 0.945, 0.940, 0.940},
+  {0.920, 0.960, 0.960, 0.945, 0.950, 0.935}
+};
+const double r_exp_tb2021_hv[4][kSizeTB2021HV] = {
+  {89.0, 52.0, 34.0, 29.0, 29.0, 29.0},
+  {79.0, 40.0, 42.0, 35.0, 32.0, 29.0},
+  {86.0, 46.0, 48.0, 41.0, 37.0, 35.0},
+  {86.0, 43.0, 46.0, 40.0, 38.0, 36.0}
+};
+const char* lbl_tb2021_hv[4] = {"EXP 10 M#Omega", "EXP 40 M#Omega", "EXP 80 M#Omega (1)", "EXP 80 M#Omega (2)"};
+const int col_tb2021_hv[4]   = {kBlack, kBlue + 1, kMagenta + 1, kOrange + 1};
+
+// TB2022 full HV scan (4 pitches: 0.4, 0.8, 1.2, 1.6 mm; HV = 520..680 V)
+const int kSizeTB2022HV = 9;
+const double hv_exp_tb2022_hv[kSizeTB2022HV]  = {520, 540, 560, 580, 600, 620, 640, 660, 680};
+const double ehv_exp_tb2022_hv[kSizeTB2022HV] = {0};
+const double q_exp_tb2022_hv[4][kSizeTB2022HV] = {
+  { 8.5, 13.0, 20.0, 33.5, 52.0, 77.0, 105.0, 133.5, 176.5}, // p = 0.4 mm
+  { 8.5, 10.0, 15.0, 23.0, 37.0, 55.0,  76.5,  98.5, 120.5}, // p = 0.8 mm
+  {13.5, 14.0, 15.0, 21.5, 33.5, 49.0,  66.0,  84.5, 100.5}, // p = 1.2 mm
+  {15.0, 15.0, 15.0, 19.0, 27.0, 39.5,  54.5,  70.0,  84.0}  // p = 1.6 mm
+};
+const double s_exp_tb2022_hv[4][kSizeTB2022HV] = {
+  {1.48, 1.73, 2.15, 2.70, 3.24, 3.76, 4.25, 4.68, 6.00},
+  {1.16, 1.18, 1.24, 1.42, 1.68, 1.98, 2.43, 2.88, 3.35},
+  {1.15, 1.15, 1.13, 1.20, 1.34, 1.50, 1.71, 2.02, 2.45},
+  {1.17, 1.16, 1.12, 1.12, 1.19, 1.30, 1.43, 1.57, 1.80}
+};
+const double e_exp_tb2022_hv[4][kSizeTB2022HV] = {
+  {0.510, 0.800, 0.940, 0.970, 0.980, 0.980, 0.980, 0.980, 0.980},
+  {0.285, 0.605, 0.850, 0.950, 0.975, 0.980, 0.980, 0.975, 0.970},
+  {0.140, 0.390, 0.705, 0.895, 0.970, 0.975, 0.980, 0.975, 0.970},
+  {0.080, 0.200, 0.515, 0.815, 0.940, 0.955, 0.975, 0.970, 0.965}
+};
+const double r_exp_tb2022_hv[4][kSizeTB2022HV] = {
+  {110.0,  86.0,  68.0,  60.0,  59.0,  57.0,  55.0,  55.0,  55.0},
+  {215.0, 210.0, 205.0, 190.0, 155.0, 139.0, 130.0, 127.0, 124.0},
+  {325.0, 290.0, 283.0, 279.0, 264.0, 265.0, 250.0, 240.0, 232.0},
+  {453.0, 388.0, 362.0, 372.0, 370.0, 360.0, 336.0, 320.0, 314.0}
+};
+const char* lbl_tb2022_hv[4] = {"EXP p=0.4 mm", "EXP p=0.8 mm", "EXP p=1.2 mm", "EXP p=1.6 mm"};
+const int col_tb2022_hv[4]   = {kBlue + 1, kRed + 1, kMagenta + 1, kOrange + 1};
+
 static string TrimStr(const string& s) {
   size_t a = s.find_first_not_of(" \t\r\n");
   if (a == string::npos) return "";
@@ -689,8 +751,50 @@ void HVscan(TString mode = "APV",
     g_ref = x_exp_tb2022; hv_ref = x_exp_tb2022;
     n_ref = kSizeTB2022;
     plot_title = plot_exp ? "Pitch scan SIM + EXP (TB2022, 680 V)" : "Pitch scan SIM (TB2022)";
+  } else if (mode == "TB2021_HV") {
+    if (plot_exp) {
+      double eq_tmp[kSizeTB2021HV], es_tmp[kSizeTB2021HV], ee_tmp[kSizeTB2021HV], er_tmp[kSizeTB2021HV];
+      for (int c = 0; c < 4; ++c) {
+        for (int j = 0; j < kSizeTB2021HV; ++j) {
+          eq_tmp[j] = 0.05 * q_exp_tb2021_hv[c][j];
+          es_tmp[j] = 0.05 * s_exp_tb2021_hv[c][j];
+          ee_tmp[j] = 0.015;
+          er_tmp[j] = 3.0;
+        }
+        TGraphErrors* gq = MakeStyledGraph(kSizeTB2021HV, hv_exp_tb2021_hv, q_exp_tb2021_hv[c], ehv_exp_tb2021_hv, eq_tmp, col_tb2021_hv[c], 20);
+        mg_hvQ->Add(gq);
+        mg_hvS->Add(MakeStyledGraph(kSizeTB2021HV, hv_exp_tb2021_hv, s_exp_tb2021_hv[c], ehv_exp_tb2021_hv, es_tmp, col_tb2021_hv[c], 20));
+        mg_hvE->Add(MakeStyledGraph(kSizeTB2021HV, hv_exp_tb2021_hv, e_exp_tb2021_hv[c], ehv_exp_tb2021_hv, ee_tmp, col_tb2021_hv[c], 20));
+        mg_hvR->Add(MakeStyledGraph(kSizeTB2021HV, hv_exp_tb2021_hv, r_exp_tb2021_hv[c], ehv_exp_tb2021_hv, er_tmp, col_tb2021_hv[c], 20));
+        leg->AddEntry(gq, lbl_tb2021_hv[c], "lp");
+      }
+    }
+    g_ref = hv_exp_tb2021_hv; hv_ref = hv_exp_tb2021_hv;
+    n_ref = kSizeTB2021HV;
+    plot_title = plot_exp ? "R_{sq} HV scan SIM + EXP (TB2021)" : "R_{sq} HV scan SIM (TB2021)";
+  } else if (mode == "TB2022_HV") {
+    if (plot_exp) {
+      double eq_tmp[kSizeTB2022HV], es_tmp[kSizeTB2022HV], ee_tmp[kSizeTB2022HV], er_tmp[kSizeTB2022HV];
+      for (int c = 0; c < 4; ++c) {
+        for (int j = 0; j < kSizeTB2022HV; ++j) {
+          eq_tmp[j] = 0.05 * q_exp_tb2022_hv[c][j];
+          es_tmp[j] = 0.05 * s_exp_tb2022_hv[c][j];
+          ee_tmp[j] = 0.015;
+          er_tmp[j] = max(5.0, 0.05 * r_exp_tb2022_hv[c][j]);
+        }
+        TGraphErrors* gq = MakeStyledGraph(kSizeTB2022HV, hv_exp_tb2022_hv, q_exp_tb2022_hv[c], ehv_exp_tb2022_hv, eq_tmp, col_tb2022_hv[c], 20);
+        mg_hvQ->Add(gq);
+        mg_hvS->Add(MakeStyledGraph(kSizeTB2022HV, hv_exp_tb2022_hv, s_exp_tb2022_hv[c], ehv_exp_tb2022_hv, es_tmp, col_tb2022_hv[c], 20));
+        mg_hvE->Add(MakeStyledGraph(kSizeTB2022HV, hv_exp_tb2022_hv, e_exp_tb2022_hv[c], ehv_exp_tb2022_hv, ee_tmp, col_tb2022_hv[c], 20));
+        mg_hvR->Add(MakeStyledGraph(kSizeTB2022HV, hv_exp_tb2022_hv, r_exp_tb2022_hv[c], ehv_exp_tb2022_hv, er_tmp, col_tb2022_hv[c], 20));
+        leg->AddEntry(gq, lbl_tb2022_hv[c], "lp");
+      }
+    }
+    g_ref = hv_exp_tb2022_hv; hv_ref = hv_exp_tb2022_hv;
+    n_ref = kSizeTB2022HV;
+    plot_title = plot_exp ? "Pitch HV scan SIM + EXP (TB2022)" : "Pitch HV scan SIM (TB2022)";
   } else {
-    cout << "ERROR: unknown mode '" << mode << "'. Use \"APV\", \"TIGER\", \"TORA\", \"TB2021\", or \"TB2022\"." << endl;
+    cout << "ERROR: unknown mode '" << mode << "'. Use \"APV\", \"TIGER\", \"TORA\", \"TB2021\", \"TB2022\", \"TB2021_HV\", or \"TB2022_HV\"." << endl;
     return;
   }
 
@@ -717,7 +821,26 @@ void HVscan(TString mode = "APV",
     }
     if (label.empty()) label = Form("Simulated %s (%s)", mode.Data(), parts[0].c_str());
     int mstyle = markers[i % n_pal];
-    Add_scan_runs(runs, g_ref, hv_ref, q_exp, s_exp, e_exp, r_exp,
+    const double* q_e = q_exp;
+    const double* s_e = s_exp;
+    const double* e_e = e_exp;
+    const double* r_e = r_exp;
+    if (mode == "TB2021_HV") {
+      color = col_tb2021_hv[i % 4];
+      mstyle = 24 + (i % 4);
+      if (plot_exp && i < 4) {
+        q_e = q_exp_tb2021_hv[i]; s_e = s_exp_tb2021_hv[i];
+        e_e = e_exp_tb2021_hv[i]; r_e = r_exp_tb2021_hv[i];
+      }
+    } else if (mode == "TB2022_HV") {
+      color = col_tb2022_hv[i % 4];
+      mstyle = 24 + (i % 4);
+      if (plot_exp && i < 4) {
+        q_e = q_exp_tb2022_hv[i]; s_e = s_exp_tb2022_hv[i];
+        e_e = e_exp_tb2022_hv[i]; r_e = r_exp_tb2022_hv[i];
+      }
+    }
+    Add_scan_runs(runs, g_ref, hv_ref, q_e, s_e, e_e, r_e,
                   n_ref, n_evt_err, color, mstyle, label, data_dir, t0_max,
                   min_hv_res, use_res_rms, use_res_dg, sigma_tel_um);
   }
@@ -737,11 +860,19 @@ void HVscan(TString mode = "APV",
 
   const char* res_ytitle = "Spatial resolution [#mum]";
 
-  if (mode == "TB2021" || mode == "TB2022") {
-    const char* xtitle = (mode == "TB2021") ? "DLC Resistivity R_{sq} [M#Omega/sq]" : "Strip Pitch [mm]";
-    const double xmin  = (mode == "TB2021") ? 0.0 : 0.2;
-    const double xmax  = (mode == "TB2021") ? 90.0 : 1.8;
-    const double rmax  = (mode == "TB2022") ? max(res_ymax, 450.0) : res_ymax;
+  if (mode == "TB2021" || mode == "TB2022" || mode == "TB2021_HV" || mode == "TB2022_HV") {
+    const char* xtitle = (mode == "TB2021") ? "DLC Resistivity R_{sq} [M#Omega/sq]"
+                       : (mode == "TB2022") ? "Strip Pitch [mm]"
+                       : "HV [V]";
+    const double xmin  = (mode == "TB2021") ? 0.0
+                       : (mode == "TB2022") ? 0.2
+                       : 510.0;
+    const double xmax  = (mode == "TB2021") ? 90.0
+                       : (mode == "TB2022") ? 1.8
+                       : (mode == "TB2021_HV" ? 675.0 : 695.0);
+    const double rmax  = (mode == "TB2022")    ? max(res_ymax, 450.0)
+                       : (mode == "TB2022_HV") ? max(res_ymax, 550.0)
+                       : res_ymax;
     DrawPage(c1, mg_hvQ, plot_title, xtitle, "Charge [fC]",   xmin, xmax, 0, 220,  out_pdf + "(", true);
     DrawPage(c1, mg_hvS, plot_title, xtitle, "Cluster Size",  xmin, xmax, 0, 8,    out_pdf,       true);
     DrawPage(c1, mg_hvE, plot_title, xtitle, "Efficiency",    xmin, xmax, 0, 1.2,  out_pdf,       true);

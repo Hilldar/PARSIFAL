@@ -1,6 +1,12 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-17] - RF / AI (TB2021/TB2022 Full HV Scans, HVscan.C Multi-Curve Modes & CSA Saturation Conductance Knob)
+- `run_list.txt`: added 60 new APV25 runs for full HV parameter scans (`300-338`: TB2022 pitch scan `0.4/0.8/1.2/1.6 mm` × 9 HV `520-680 V`, `R_sq = 32.5 MOhm/sq`; `400-435`: TB2021 DLC resistivity scan `10/40/80/80 MOhm/sq` × 6 HV `520-660 V`, `p = 0.4 mm`), with `APV_ped = Noise_fC`, `APV_thr = 0.8`, and per-chamber tuned gains (`p = 0.4 mm` `300-308` unchanged).
+- `src/Plot/HVscan.C`, `.agents/skills/parsifal-compare-plot/SKILL.md`: added official `"TB2021_HV"` and `"TB2022_HV"` multi-curve HV scan plot modes with paired EXP/SIM colors and per-curve RMSE reporting.
+- `src/Common/Common.h`, `src/Readout/Readout.C`, `src/main/main_sim.C`: added optional `FE_Sat_Cond_Frac` (`--fe-sat-cond-frac <0..1>`, default `0.0` preserving exact baseline) to model finite saturated CSA input conductance in `Readout::Apply_FE_Coupling()`.
+- `AGENTS.md`, `.agents/skills/parsifal-hv-scan/scripts/run_scan.sh`, `.agents/skills/parsifal-hv-scan/SKILL.md`: updated default CPU quota limit from 80% to 50%.
+
 [2026-12-17] - RF / AI (Gain-Slope/Pivot Defaults, Statistical Error Bars in src/Plot & Skill Sync)
 - `src/main/main_sim.C`, `PARSIFAL_GUIDE.md`: promoted Garfield++ 3D-validated HV gain-slope scaling (`--gain-slope 1.14`, `--gain-pivot 4000.0`) to default. High-statistics validation (`N = 1000`, `--seed 12345`): APV `30-39` (`Q_rel 11.58% -> 7.50%`, `S_RMSE 0.315 -> 0.190`, `R_RMSE = 7.8 um`, `E_RMSE 0.117 -> 0.080`, `RMSE_Qt 0.0087 -> 0.0082`), TIGER `10-24` (`Q_rel 14.80% -> 9.25%` / `7.62%` on 6+ pts, `S_RMSE 0.175 -> 0.158`, `R_RMSE 44.0 -> 30.3 um`, `E_RMSE 0.060 -> 0.050`).
 - `tests/baseline.json`: regenerated deterministic regression baseline and verified `4/4 PASS` bit-for-bit across `--threads 2` and `--threads 1`.

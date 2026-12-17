@@ -1682,9 +1682,11 @@ namespace PARSIFAL2{
       // Banded Cholesky factorization L * L^T = M (l0[i]=L_{i,i}, l1[i]=L_{i,i-1}, l2[i]=L_{i,i-2})
       std::vector<double> l0(m, 0.0), l1(m, 0.0), l2(m, 0.0);
       std::vector<uint8_t> active(m, 1);
+      const double g_sat_frac = std::clamp(FE_Sat_Cond_Frac, 0.0, 1.0);
       auto factor_cholesky = [&]() {
         for(int i = 0; i < m; i++){
-          const double diag_i = (c0 / dt) + (active[i] ? inv_Reff : 0.0);
+          const double g_i = active[i] ? inv_Reff : (g_sat_frac * inv_Reff);
+          const double diag_i = (c0 / dt) + g_i;
           if(i >= 2) l2[i] = d2 / l0[i - 2];
           if(i >= 1){
             const double s1 = d1 - ((i >= 2) ? l2[i] * l1[i - 1] : 0.0);
@@ -1735,7 +1737,7 @@ namespace PARSIFAL2{
             if(i + 1 < m)  cv += c1 * V[i + 1];
             if(i >= 2)     cv += c2 * V[i - 2];
             if(i + 2 < m)  cv += c2 * V[i + 2];
-            rhs[i] = (cv / dt) + (active[i] ? c_q * Q_csa[i] : 0.0) + bufs[i][it];
+            rhs[i] = (cv / dt) + (active[i] ? c_q * Q_csa[i] : g_sat_frac * c_q * Q_csa[i]) + bufs[i][it];
           }
           // Forward substitution L * y = rhs
           for(int i = 0; i < m; i++){
@@ -1769,7 +1771,8 @@ namespace PARSIFAL2{
         // Update CSA current, integrated charge, and write back I_csa(t) into cur_buffer
         for(int i = 0; i < m; i++){
           V[i] = V_new[i];
-          const double i_csa = active[i] ? ((V[i] - inv_Cin * Q_csa[i]) * inv_Reff) : 0.0;
+          const double g_i = active[i] ? inv_Reff : (g_sat_frac * inv_Reff);
+          const double i_csa = (V[i] - inv_Cin * Q_csa[i]) * g_i;
           Q_csa[i] += dt * i_csa;
           bufs[i][it] = i_csa;
         }

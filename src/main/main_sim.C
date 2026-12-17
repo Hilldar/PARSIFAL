@@ -605,6 +605,7 @@ int main(int argc, char* argv[]){
       else if(arg == "--fe-sat-collapse"){ if(!need_val(arg)) return 1; Enable_FE_Sat_Collapse = (stoi(argv[++i]) != 0); }
       else if(arg == "--fe-qsat"){ if(!need_val(arg)) return 1; FE_Q_sat_fC = stod(argv[++i]); }
       else if(arg == "--fe-qsat-k"){ if(!need_val(arg)) return 1; FE_Q_sat_Ballistic_Factor = stod(argv[++i]); if(FE_Q_sat_Ballistic_Factor < 1.0){ cerr << "ERROR: --fe-qsat-k must be >= 1.0" << endl; return 1; } }
+      else if(arg == "--fe-sat-cond-frac"){ if(!need_val(arg)) return 1; FE_Sat_Cond_Frac = stod(argv[++i]); if(FE_Sat_Cond_Frac < 0.0 || FE_Sat_Cond_Frac > 1.0){ cerr << "ERROR: --fe-sat-cond-frac must be in [0, 1]" << endl; return 1; } }
       else if(arg == "--apv-sat-undershoot"){ if(!need_val(arg)) return 1; Enable_APV_Sat_Undershoot = (stoi(argv[++i]) != 0); }
       else if(arg == "--dlc-self-charging"){ if(!need_val(arg)) return 1; Enable_DLC_SelfCharging = (stoi(argv[++i]) != 0); }
       else if(arg == "--strip-pitch"){ if(!need_val(arg)) return 1; g_override_strip_pitch = stod(argv[++i]); if(g_override_strip_pitch <= 0.0){ cerr << "ERROR: --strip-pitch must be > 0 mm" << endl; return 1; } }

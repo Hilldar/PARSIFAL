@@ -60,6 +60,7 @@ namespace PARSIFAL2{
   inline bool   Enable_FE_Sat_Collapse  = true;  // Nonlinear CSA virtual-ground collapse in saturation in Readout::Apply_FE_Coupling() (active when Enable_FE_Coupling=true)
   inline double FE_Q_sat_fC             = -1.0;  // CSA saturation charge threshold [fC] override (<=0 = auto per-channel ceiling * FE_Q_sat_Ballistic_Factor)
   inline double FE_Q_sat_Ballistic_Factor = 1.15; // Ratio Q_csa_collapse / Q_sat_shaper accounting for shaper ballistic deficit (APV/TIGER)
+  inline double FE_Sat_Cond_Frac        = 0.0;   // Residual CSA input conductance fraction g_sat/g_lin in saturation [0..1] (0 = open circuit, 1 = no collapse)
   inline bool   Enable_APV_Sat_Undershoot = true; // Causal rail-bounded APV25-S1 saturation undershoot recovery when Enable_FE_Coupling=true
   inline bool   Enable_DLC_SelfCharging   = true; // Dynamic 2D local DLC spot self-charging gain drop during drift when Enable_FE_Coupling=true
   inline double Get_Effective_FE_Q_sat_fC(int electronics) {
