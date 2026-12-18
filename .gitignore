@@ -40,3 +40,4 @@ AGENTS.md
 log/
 lib/*/*.d
 tests/tmp_data/
+__pycache__/
