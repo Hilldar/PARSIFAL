@@ -63,6 +63,7 @@ namespace PARSIFAL2{
   inline double FE_Sat_Cond_Frac        = 0.0;   // Residual CSA input conductance fraction g_sat/g_lin in saturation [0..1] (0 = open circuit, 1 = no collapse)
   inline bool   Enable_APV_Sat_Undershoot = true; // Causal rail-bounded APV25-S1 saturation undershoot recovery when Enable_FE_Coupling=true
   inline bool   Enable_DLC_SelfCharging   = true; // Dynamic 2D local DLC spot self-charging gain drop during drift when Enable_FE_Coupling=true
+  inline bool   Enable_DLC_AC_Model       = true;  // Option B (default ON): AC DLC screening of C_gnd/C_m1 and ENC(C_self, ENC_DLC) scaling at low R_sq (--dlc-ac-model <0|1>)
   inline double Get_Effective_FE_Q_sat_fC(int electronics) {
     if(FE_Q_sat_fC > 0.0) return FE_Q_sat_fC;
     if(electronics == 1) return 49.0; // TIGER
@@ -98,7 +99,7 @@ namespace PARSIFAL2{
   };
   // First-principles u-RWELL strip capacitance model calibrated to R0(a) 3D Elmer perforated Top-Cu,
   // R0(b) ungrounded FR4 fan-out + Panasonic AXK6SA3677YG, and 10-layer stratigraphy (LCR Pro1 validated).
-  inline StripCapParams Compute_Strip_Capacitances(double pitch_mm) {
+  inline StripCapParams Compute_Strip_Capacitances(double pitch_mm, double r_sq_override_MOhm = -1.0) {
     StripCapParams out;
     const double p_mm    = std::max(0.05, pitch_mm);
     const double w_mm    = Get_Effective_Strip_Width_mm(p_mm);
@@ -109,13 +110,28 @@ namespace PARSIFAL2{
     const double d2_mm   = std::max(1e-4, Resistive_d2_mm);
     const double eps1    = std::max(1.0, Resistive_eps_r1);
     const double eps2    = std::max(1.0, Resistive_eps_r2);
-    const double d_tot   = d1_mm + d2_mm;
     constexpr double eps0_pF_cm = 0.08854187817;
 
-    // 1. Active strip to AC-grounded perforated Top-Cu (parallel-plate + bounded edge fringing)
-    const double h_eff_cm   = (d1_mm / eps1 + d2_mm / eps2) * 0.1;
+    // Optional AC DLC screening at signal frequency (f ~ 3.2 MHz, omega = 0.02 ns^-1):
+    // at low R_sq (<= 1 MOhm/sq), lambda_RC becomes comparable to strip pitch, so the DLC
+    // partially screens the Top-Cu and inter-strip mutual capacitance.
+    const double r_sq_eff = (r_sq_override_MOhm > 0.0) ? r_sq_override_MOhm : Resistive_sq_MOhm;
+    double s_dlc = 0.0;
+    if(Enable_DLC_AC_Model && !NO_Resistive && r_sq_eff > 0.0){
+      constexpr double eps0_ns = 8.854187817e-6; // [ns / (Ohm * mm)]
+      const double g_frac = std::clamp(1.0 - w_mm / p_mm, 0.0, 0.95);
+      const double f_cdlc = Enable_FR4_Underpass ? std::max(0.25, 1.0 - 0.37 * g_frac) : 1.0;
+      const double c_dlc  = f_cdlc * ((eps1 * eps0_ns) / d1_mm + (eps2 * eps0_ns) / d2_mm);
+      constexpr double omega_sig = 0.02; // 1 / tau_APV [1/ns] (~3.18 MHz)
+      const double lam_rc_mm = 1.0 / std::sqrt(std::max(1e-12, omega_sig * r_sq_eff * 1e6 * c_dlc));
+      s_dlc = lam_rc_mm / (lam_rc_mm + 0.5 * p_mm);
+    }
+    const double d_tot_eff = d1_mm + (1.0 - s_dlc) * d2_mm;
+
+    // 1. Active strip to AC-grounded perforated Top-Cu / screened DLC (parallel-plate + bounded edge fringing)
+    const double h_eff_cm   = (d1_mm / eps1 + (1.0 - s_dlc) * d2_mm / eps2) * 0.1;
     const double c_top_area = eps0_pF_cm / h_eff_cm;
-    const double dw_mm      = 2.0 * 0.90 * d_tot * (1.0 - std::exp(-g_mm / (0.85 * d_tot)));
+    const double dw_mm      = 2.0 * 0.90 * d_tot_eff * (1.0 - std::exp(-g_mm / (0.85 * d_tot_eff)));
     const double C_gnd_act  = c_top_area * ((w_mm + dw_mm) * 0.1) * L_cm;
 
     // 2. Bottom ground plane (50 um Kapton eps=3.4 + 1.6 mm FR4 eps=4.4 -> c_bot = 2.34 pF/cm^2)
@@ -127,7 +143,7 @@ namespace PARSIFAL2{
     const double eps_mid     = 0.5 * (eps1 + eps2);
     const double c_m1_per_cm = 0.03976 * eps_mid *
                                std::log(1.0 + 5.54156 * w_mm / g_mm) *
-                               (d_tot / (0.08273 + d_tot));
+                               (d_tot_eff / (0.08273 + d_tot_eff));
     const double C_m1_act    = c_m1_per_cm * L_cm;
     const double C_m2_act    = 0.21566 * C_m1_act * std::exp(-0.52261 * w_mm);
 

@@ -1,6 +1,14 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-19] - RF / AI (DLC AC Screening Model Default, Low-R_sq Numerical Robustness & Audit Patches)
+- `src/Geometry/Geometry.C`, `src/Resistive/Resistive.C`: expanded `n_strips` dynamically up to `200` at low `R_sq` to prevent boundary clipping and added Nyquist-adaptive `k`-grid refinement on Riegler integral segments 2–3 (`n_seg3` up to `8000`).
+- `src/Common/Common.h`, `src/main/main_sim.C`: enabled Option B (`Enable_DLC_AC_Model = true`, CLI `--dlc-ac-model <0|1>`) by default — AC DLC screening (`s_dlc = lam_rc / (lam_rc + 0.5*p)`) on `C_gnd_act`/`C_m1_act`/`C_m2_act` plus CSA capacitance-slope and DLC FDT thermal noise scaling. Applied the 4 audit refinements: (1) `C_ref` and DLC thermal baseline anchored at nominal `R_sq = 45 MOhm/sq` via `Compute_Strip_Capacitances(pitch_mm, r_sq_override_MOhm)`; (2) ASIC-specific CSA noise slopes (`APV: 250+36*C`, `TIGER: 400+16*C`, `TORA: 350+20*C`); (3) exact quadrature-variance update of `apv_ped_eff`; (4) logging of `Noise (effective)`, `APV Pedestal (effective)`, and `DLC AC Model` in `info_sim_angle*.txt`.
+- `src/main/main_ana.C`: scaled `dg_half` with measured core width (`max(0.8 mm, 2*pitch, 4*sigma_core)`) and added `[NoiseGuard]` diagnostic printout showing pre-guard efficiency when `CCres > cc_noise_guard_um`.
+- `src/Plot/HVscan.C`: extended multi-curve color/marker palette to 10 entries.
+- `run_list.txt`: added 80-run APV25 logarithmic DLC resistivity scan (`500–579`, `0.1–100 MOhm/sq` × 10 HV `520–670 V`, `p = 0.4 mm`; `run_list_tool.py validate --quiet` PASS, 0 errors).
+- `tests/baseline.json`: regenerated deterministic 4-case regression baseline with `Enable_DLC_AC_Model = true` (`4/4 PASS`).
+
 [2026-12-18] - RF / AI (TB2021 Noise_fC Alignment, 1000-Event Post-Elmer3D Validation & Repo Cleanup)
 - `run_list.txt`: aligned `Noise_fC = (0.50/0.85) * APV_ped` (`0.541/0.553/0.488/0.447 fC`) across TB2021 resistivity-scan runs `400–435` to match APV `30–39` and TB2022 `300–338` (`~2.64 sigma` effective MMDAQ zero-suppression cut).
 - High-statistics post-`5ac81ac` validation (`N = 1000` events/run, `--seed 12345`, 0 errors):

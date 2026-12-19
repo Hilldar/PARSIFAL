@@ -1,4 +1,6 @@
 #include "Geometry/Geometry.h"
+#include "Common/Common.h"
+#include <algorithm>
 #include <cmath>
 using namespace std;
 namespace PARSIFAL2{
@@ -50,11 +52,28 @@ namespace PARSIFAL2{
     return geo;
   }
   Geometry* Planar1D(double pitch1, double driftgap){
-    // Ensure at least 50 strips and at least 19.2 mm active width for fine-pitch setups
+    // Ensure at least 50 strips and at least 19.2 mm active width for fine-pitch setups,
+    // and expand automatically at low DLC resistivity so resistive diffusion never clips at detector edges.
     int n_strips = 50;
     if(pitch1 > 0.0){
       int needed = static_cast<int>(std::ceil(19.2 / pitch1)) + 2;
+      if(!NO_Resistive && Resistive_sq_MOhm > 0.0){
+        constexpr double eps0 = 8.854187817e-6; // [ns / (Ohm * mm)]
+        const double d1 = std::max(1e-4, Resistive_d1_mm);
+        const double d2 = Enable_FE_Coupling ? std::max(1e-4, Resistive_d2_mm) : std::max(0.1, driftgap);
+        const double eps2 = Enable_FE_Coupling ? std::max(1.0, Resistive_eps_r2) : 1.0;
+        const double w_mm = Get_Effective_Strip_Width_mm(pitch1);
+        const double g_frac = std::clamp(1.0 - w_mm / pitch1, 0.0, 0.95);
+        const double f_cdlc = (Enable_FE_Coupling && Enable_FR4_Underpass)
+                                ? std::max(0.25, 1.0 - 0.37 * g_frac)
+                                : 1.0;
+        const double c_dlc = f_cdlc * ((Resistive_eps_r1 * eps0) / d1 + (eps2 * eps0) / d2);
+        const double sigma_max_mm = std::sqrt(2.0 * static_cast<double>(n_ns) / (Resistive_sq_MOhm * 1e6 * c_dlc));
+        const int needed_res = 2 * (static_cast<int>(std::ceil((4.5 * sigma_max_mm) / pitch1)) + 2);
+        if(needed_res > needed) needed = needed_res;
+      }
       if(needed % 2 != 0) needed++;
+      needed = std::min(needed, 200);
       if(needed > n_strips) n_strips = needed;
     }
     Geometry *geo = new Geometry(type_X,1,pitch1,0,n_strips,0,driftgap,driftgap, 0);

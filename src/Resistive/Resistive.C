@@ -69,21 +69,23 @@ namespace PARSIFAL2{
     const double R_sq_eff = R_sq * f_cdlc;
 
     // Three-segment non-uniform k grid covering slow diffusive modes (k -> 0) and prompt peak (large k).
-    // Adapt segment 3 step size to stay safely below Nyquist (dk <= pi / (2.5 * x_max)) for wide pitch / low R_sq.
+    // Adapt segment 2 and 3 step sizes to stay safely below Nyquist (dk <= pi / (2.5 * x_max)) for wide pitch / low R_sq.
     const double x_max_mm = (static_cast<double>(n_strip_max) + 0.5) * pitch;
-    const double dk3_nyq = (x_max_mm > 0.0) ? (TMath::Pi() / (2.5 * x_max_mm)) : 0.46;
-    const int n_seg3_req = static_cast<int>(std::ceil((250.0 - 20.0) / dk3_nyq)) + 1;
-    const int n_seg3 = std::clamp(std::max(500, n_seg3_req), 500, 4000);
+    const double dk_nyq = (x_max_mm > 0.0) ? (TMath::Pi() / (2.5 * x_max_mm)) : 0.46;
+    const int n_seg2_req = static_cast<int>(std::ceil((20.0 - 2.0) / dk_nyq)) + 1;
+    const int n_seg2 = std::clamp(std::max(600, n_seg2_req), 600, 2000);
+    const int n_seg3_req = static_cast<int>(std::ceil((250.0 - 20.0) / dk_nyq)) + 1;
+    const int n_seg3 = std::clamp(std::max(500, n_seg3_req), 500, 8000);
     std::vector<double> k_grid;
-    k_grid.reserve(static_cast<size_t>(1100 + n_seg3));
+    k_grid.reserve(static_cast<size_t>(500 + n_seg2 + n_seg3));
     auto append_lin = [&](double a, double b, int n, bool skip_first) {
       for(int i = skip_first ? 1 : 0; i < n; i++) {
         k_grid.push_back(a + (b - a) * static_cast<double>(i) / static_cast<double>(n - 1));
       }
     };
     append_lin(1e-4,   2.0,  500, false);
-    append_lin(2.0,   20.0,  600, true);
-    append_lin(20.0, 250.0, n_seg3, true);
+    append_lin(2.0,   20.0,  n_seg2, true);
+    append_lin(20.0, 250.0,  n_seg3, true);
     const size_t nk = k_grid.size();
 
     // Trapezoidal quadrature weights dk

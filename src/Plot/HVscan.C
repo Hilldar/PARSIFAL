@@ -800,8 +800,8 @@ void HVscan(TString mode = "APV",
     return;
   }
 
-  const int palette[] = {kRed, kBlue + 1, kGreen + 2, kMagenta + 1, kOrange + 7, kCyan + 2};
-  const int markers[] = {20, 21, 22, 23, 24, 25};
+  const int palette[] = {kRed, kBlue + 1, kGreen + 2, kMagenta + 1, kOrange + 7, kCyan + 2, kViolet + 1, kTeal + 2, kPink + 7, kAzure + 2};
+  const int markers[] = {20, 21, 22, 23, 24, 25, 26, 27, 28, 32};
   const int n_pal = sizeof(palette) / sizeof(palette[0]);
 
   double t0_max = 0.0;

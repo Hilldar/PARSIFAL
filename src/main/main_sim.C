@@ -72,7 +72,9 @@ static void Write_InfoSim(const string& info_path,
                           const string& end_datetime,
                           double sim_run_sec,
                           double total_elapsed_sec,
-                          const NoiseReport& noise_rep) {
+                          const NoiseReport& noise_rep,
+                          double noise_fc_eff,
+                          double apv_ped_eff) {
   ofstream info(info_path, ios::out | ios::trunc);
   if (!info.is_open()) {
     cerr << "ERROR: Could not open " << info_path << " for writing." << endl;
@@ -130,7 +132,10 @@ static void Write_InfoSim(const string& info_path,
        << "Resistive Sub-Strip Bins   : " << Get_Effective_SubStrip_Bins() << "\n\n"
 
        << "[Noise & Frequency Filter]\n"
-       << "Noise                      : " << var[10] << " fC\n"
+       << "Noise (run_list)           : " << var[10] << " fC\n"
+       << "Noise (effective)          : " << fixed << setprecision(4) << noise_fc_eff << " fC\n"
+       << "APV Pedestal (effective)   : " << fixed << setprecision(4) << apv_ped_eff << " fC\n"
+       << "DLC AC Model               : " << on_off(Enable_DLC_AC_Model) << "\n"
        << "General Threshold          : " << var[11] << " fC\n"
        << "FFT High-Pass Min Freq     : " << var[22] << " Hz\n"
        << "FFT Low-Pass Max Freq      : " << var[23] << " Hz\n\n";
@@ -436,11 +441,33 @@ void Run_i(string folder_i, int angle_i){
     rwell->Set_TimeDiffusionFactor(stod(var[4]));
     rwell->Set_MeanDetectorGain(stod(var[9]));
     rwell->Set_TORA_tau(stod(var[21]));
-    rwell->Set_Noise_fC(stod(var[10]));
+    double noise_fc_eff = stod(var[10]);
+    double apv_ped_eff  = stod(var[14]);
+    if(Enable_DLC_AC_Model && !NO_Resistive && Resistive_sq_MOhm > 0.0 && noise_fc_eff > 0.0){
+      const double pitch_mm = stod(var[25]);
+      const int elec_code   = static_cast<int>(stod(var[24]));
+      // Anchor C_ref and DLC thermal noise baseline at nominal R_sq = 45 MOhm/sq so baseline runs have 0% drift
+      constexpr double r_sq_ref = 45.0;
+      const double c_cur = Compute_Strip_Capacitances(pitch_mm).C_self;
+      const double c_ref = Compute_Strip_Capacitances(pitch_mm, r_sq_ref).C_self;
+      // ASIC-specific CSA series noise parameters (enc0 [e-], enc_slope [e-/pF])
+      double enc0 = 250.0, enc_slope = 36.0; // APV25-S1 default
+      if(elec_code == 1){ enc0 = 400.0; enc_slope = 16.0; }      // TIGER
+      else if(elec_code == 2){ enc0 = 350.0; enc_slope = 20.0; } // TORA
+      const double enc_csa     = noise_fc_eff * (enc0 + enc_slope * c_cur) / (enc0 + enc_slope * c_ref);
+      const double enc_dlc     = 0.138 * std::pow(80.0 / std::max(0.01, Resistive_sq_MOhm), 0.225);
+      const double enc_dlc_ref = 0.138 * std::pow(80.0 / r_sq_ref, 0.225);
+      const double enc_tot     = std::sqrt(enc_csa * enc_csa + std::max(0.0, enc_dlc * enc_dlc - enc_dlc_ref * enc_dlc_ref));
+      // Add incremental noise variance in quadrature to APV pedestal
+      const double delta_var   = std::max(0.0, enc_tot * enc_tot - noise_fc_eff * noise_fc_eff);
+      apv_ped_eff  = std::sqrt(apv_ped_eff * apv_ped_eff + delta_var);
+      noise_fc_eff = enc_tot;
+    }
+    rwell->Set_Noise_fC(noise_fc_eff);
     rwell->Set_Threshold_fC(stod(var[11]));
     rwell->Set_IonTailLength(stod(var[12]));
     rwell->Set_FastSlowRatio(stod(var[13]));
-    rwell->Set_APV_ped(stod(var[14]));
+    rwell->Set_APV_ped(apv_ped_eff);
     rwell->Set_APV_thr(stod(var[15]));
     rwell->Set_TIGER_thr_E(stod(var[16]));
     rwell->Set_TIGER_thr_T(stod(var[17]));
@@ -469,7 +496,8 @@ void Run_i(string folder_i, int angle_i){
     string info_path = base_dir + "/" + folder_i + "/info_sim_angle" + to_string(angle_i) + ".txt";
     Write_InfoSim(info_path, var, angle_i, aangle, root_outfile,
                   start_datetime, FormatDateTime(wall_end),
-                  sim_run_sec, total_elapsed_sec, noise_rep);
+                  sim_run_sec, total_elapsed_sec, noise_rep,
+                  noise_fc_eff, apv_ped_eff);
   }
   return;
 }
@@ -608,6 +636,7 @@ int main(int argc, char* argv[]){
       else if(arg == "--fe-sat-cond-frac"){ if(!need_val(arg)) return 1; FE_Sat_Cond_Frac = stod(argv[++i]); if(FE_Sat_Cond_Frac < 0.0 || FE_Sat_Cond_Frac > 1.0){ cerr << "ERROR: --fe-sat-cond-frac must be in [0, 1]" << endl; return 1; } }
       else if(arg == "--apv-sat-undershoot"){ if(!need_val(arg)) return 1; Enable_APV_Sat_Undershoot = (stoi(argv[++i]) != 0); }
       else if(arg == "--dlc-self-charging"){ if(!need_val(arg)) return 1; Enable_DLC_SelfCharging = (stoi(argv[++i]) != 0); }
+      else if(arg == "--dlc-ac-model"){ if(!need_val(arg)) return 1; Enable_DLC_AC_Model = (stoi(argv[++i]) != 0); }
       else if(arg == "--strip-pitch"){ if(!need_val(arg)) return 1; g_override_strip_pitch = stod(argv[++i]); if(g_override_strip_pitch <= 0.0){ cerr << "ERROR: --strip-pitch must be > 0 mm" << endl; return 1; } }
       else if(arg == "--substrip-bins"){ if(!need_val(arg)) return 1; Resistive_SubStrip_Bins = stoi(argv[++i]); }
       else if(arg == "--ion-tail-mode"){ if(!need_val(arg)) return 1; Ion_Tail_Mode = stoi(argv[++i]); }

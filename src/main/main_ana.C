@@ -397,7 +397,8 @@ void Run_i(string ifolder, int iangle, bool append = false) {
       if (h_CC_pre.GetEntries() >= 20) {
         const double h_max = std::max(1.0, h_CC_pre.GetMaximum());
         const double mu_init = f_gaus_CC.GetParameter(1);
-        const double dg_half = std::min(pre_win_mm, std::max(0.6, 2.0 * pitch_mm));
+        const double sigma_core_mm = std::fabs(f_gaus_CC.GetParameter(2));
+        const double dg_half = std::min(pre_win_mm, std::max({0.8, 2.0 * pitch_mm, 4.0 * sigma_core_mm}));
         const double dg_lo = std::max(-pre_win_mm, mu_init - dg_half);
         const double dg_hi = std::min(pre_win_mm, mu_init + dg_half);
 
@@ -522,8 +523,14 @@ void Run_i(string ifolder, int iangle, bool append = false) {
 
       // Pitch-aware normal-incidence noise guard
       const double cc_noise_guard_um = std::max(500.0, 2.0 * pitch_mm * 1000.0 / std::sqrt(12.0));
-      float eff = static_cast<float>(n_sig) / static_cast<float>(n_total);
-      if (iangle == 0 && cc_res_um > cc_noise_guard_um) eff = 0.0f;
+      const float eff_pre_guard = static_cast<float>(n_sig) / static_cast<float>(n_total);
+      float eff = eff_pre_guard;
+      if (iangle == 0 && cc_res_um > cc_noise_guard_um) {
+        cout << Form("  [NoiseGuard] run %i angle 0: CCres=%.1f um > %.1f um -> Eff %.3f -> 0.000",
+                     folder, cc_res_um, cc_noise_guard_um, eff_pre_guard)
+             << endl;
+        eff = 0.0f;
+      }
       const float tpc_frac = (n_sig > 0) ? static_cast<float>(n_tpc) / static_cast<float>(n_sig) : 0.0f;
       const float eff_tpc = eff * tpc_frac;
 
