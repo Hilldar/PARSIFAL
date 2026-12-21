@@ -74,7 +74,8 @@ static void Write_InfoSim(const string& info_path,
                           double total_elapsed_sec,
                           const NoiseReport& noise_rep,
                           double noise_fc_eff,
-                          double apv_ped_eff) {
+                          double apv_ped_eff,
+                          double enc_dlc_eff = 0.0) {
   ofstream info(info_path, ios::out | ios::trunc);
   if (!info.is_open()) {
     cerr << "ERROR: Could not open " << info_path << " for writing." << endl;
@@ -135,7 +136,8 @@ static void Write_InfoSim(const string& info_path,
        << "Noise (run_list)           : " << var[10] << " fC\n"
        << "Noise (effective)          : " << fixed << setprecision(4) << noise_fc_eff << " fC\n"
        << "APV Pedestal (effective)   : " << fixed << setprecision(4) << apv_ped_eff << " fC\n"
-       << "DLC AC Model               : " << on_off(Enable_DLC_AC_Model) << "\n"
+       << "DLC AC Model               : " << on_off(Enable_DLC_AC_Model)
+       << (Enable_DLC_AC_Model ? Form(" (ENC_DLC_3D = %.4f fC)", enc_dlc_eff) : "") << "\n"
        << "General Threshold          : " << var[11] << " fC\n"
        << "FFT High-Pass Min Freq     : " << var[22] << " Hz\n"
        << "FFT Low-Pass Max Freq      : " << var[23] << " Hz\n\n";
@@ -443,6 +445,7 @@ void Run_i(string folder_i, int angle_i){
     rwell->Set_TORA_tau(stod(var[21]));
     double noise_fc_eff = stod(var[10]);
     double apv_ped_eff  = stod(var[14]);
+    double enc_dlc_eff  = 0.0;
     if(Enable_DLC_AC_Model && !NO_Resistive && Resistive_sq_MOhm > 0.0 && noise_fc_eff > 0.0){
       const double pitch_mm = stod(var[25]);
       const int elec_code   = static_cast<int>(stod(var[24]));
@@ -455,12 +458,17 @@ void Run_i(string folder_i, int angle_i){
       if(elec_code == 1){ enc0 = 400.0; enc_slope = 16.0; }      // TIGER
       else if(elec_code == 2){ enc0 = 350.0; enc_slope = 20.0; } // TORA
       const double enc_csa     = noise_fc_eff * (enc0 + enc_slope * c_cur) / (enc0 + enc_slope * c_ref);
-      const double enc_dlc     = 0.138 * std::pow(80.0 / std::max(0.01, Resistive_sq_MOhm), 0.225);
-      const double enc_dlc_ref = 0.138 * std::pow(80.0 / r_sq_ref, 0.225);
-      const double enc_tot     = std::sqrt(enc_csa * enc_csa + std::max(0.0, enc_dlc * enc_dlc - enc_dlc_ref * enc_dlc_ref));
-      // Add incremental noise variance in quadrature to APV pedestal
-      const double delta_var   = std::max(0.0, enc_tot * enc_tot - noise_fc_eff * noise_fc_eff);
-      apv_ped_eff  = std::sqrt(apv_ped_eff * apv_ped_eff + delta_var);
+      // Non-monotonic 3D Elmer harmonic FDT DLC thermal noise (Studies N2/N3)
+      enc_dlc_eff              = Compute_ENC_DLC_fC(elec_code, pitch_mm);
+      const double enc_dlc_ref = Compute_ENC_DLC_fC(elec_code, pitch_mm, r_sq_ref);
+      const double enc_tot_sq  = enc_csa * enc_csa + (enc_dlc_eff * enc_dlc_eff - enc_dlc_ref * enc_dlc_ref);
+      const double enc_tot     = std::sqrt(std::max(0.25 * enc_csa * enc_csa, enc_tot_sq));
+      // Propagate incremental noise variance in quadrature to explicit APV pedestal (preserve <=0 auto-sync)
+      if(apv_ped_eff > 0.0){
+        const double delta_var = enc_tot * enc_tot - noise_fc_eff * noise_fc_eff;
+        apv_ped_eff = std::sqrt(std::max(0.25 * apv_ped_eff * apv_ped_eff,
+                                         apv_ped_eff * apv_ped_eff + delta_var));
+      }
       noise_fc_eff = enc_tot;
     }
     rwell->Set_Noise_fC(noise_fc_eff);
@@ -497,7 +505,7 @@ void Run_i(string folder_i, int angle_i){
     Write_InfoSim(info_path, var, angle_i, aangle, root_outfile,
                   start_datetime, FormatDateTime(wall_end),
                   sim_run_sec, total_elapsed_sec, noise_rep,
-                  noise_fc_eff, apv_ped_eff);
+                  noise_fc_eff, apv_ped_eff, enc_dlc_eff);
   }
   return;
 }

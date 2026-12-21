@@ -63,7 +63,7 @@ namespace PARSIFAL2{
   inline double FE_Sat_Cond_Frac        = 0.0;   // Residual CSA input conductance fraction g_sat/g_lin in saturation [0..1] (0 = open circuit, 1 = no collapse)
   inline bool   Enable_APV_Sat_Undershoot = true; // Causal rail-bounded APV25-S1 saturation undershoot recovery when Enable_FE_Coupling=true
   inline bool   Enable_DLC_SelfCharging   = true; // Dynamic 2D local DLC spot self-charging gain drop during drift when Enable_FE_Coupling=true
-  inline bool   Enable_DLC_AC_Model       = true;  // Option B (default ON): AC DLC screening of C_gnd/C_m1 and ENC(C_self, ENC_DLC) scaling at low R_sq (--dlc-ac-model <0|1>)
+  inline bool   Enable_DLC_AC_Model       = true;  // Option B (default ON): AC DLC screening of C_gnd/C_m1 and non-monotonic 3D FDT ENC_DLC(R_sq) + CSA ENC(C_self) scaling (--dlc-ac-model <0|1>)
   inline double Get_Effective_FE_Q_sat_fC(int electronics) {
     if(FE_Q_sat_fC > 0.0) return FE_Q_sat_fC;
     if(electronics == 1) return 49.0; // TIGER
@@ -158,6 +158,33 @@ namespace PARSIFAL2{
     out.C_m2   = C_m2_act + C_m2_fan;
     out.C_self = out.C_gnd + 2.0 * out.C_m1 + 2.0 * out.C_m2;
     return out;
+  }
+  // Non-monotonic DLC thermal noise ENC_DLC(R_sq) [fC] calibrated to 3D Elmer harmonic
+  // admittance Y_3D(omega) + exact FDT with real CSA input impedances (Studies N2/N3, T = 300 K).
+  // Peaks at R_sq = R_0 * (0.4 / pitch_mm)^2 and vanishes in both R_sq -> 0 (metal) and R_sq -> inf limits;
+  // scales as sqrt((L / 10 cm) * (pitch_mm / 0.4 mm)) by 2D RC-sheet dimensional invariance.
+  inline double Compute_ENC_DLC_fC(int elec_code, double pitch_mm, double r_sq_override_MOhm = -1.0) {
+    const double r_sq_eff = (r_sq_override_MOhm > 0.0) ? r_sq_override_MOhm : Resistive_sq_MOhm;
+    if(NO_Resistive || r_sq_eff <= 0.0) return 0.0;
+    const double p_mm = std::max(0.05, pitch_mm);
+    const double L_cm = std::max(0.1, Strip_Length_cm);
+    // Elmer 3D harmonic FDT parameters anchored at p_ref = 0.4 mm, L_ref = 10 cm
+    double a_peak = 0.1137, r0_ref = 0.928, beta = 0.724; // APV25-S1 (CR-RC1, tau = 50 ns)
+    if(elec_code == 1){
+      a_peak = 0.1191; r0_ref = 5.183; beta = 0.759;      // TIGER E-branch (CR-RC2, tau = 170 ns)
+    } else if(elec_code == 2){
+      if(TORA_shaper_order == 1){
+        a_peak = 0.1162; r0_ref = 0.925; beta = 0.726;    // TORA CR-RC1 (tau = 50 ns)
+      } else {
+        a_peak = 0.1115; r0_ref = 0.626; beta = 0.760;    // TORA CR-RC3 (tau = 50 ns)
+      }
+    }
+    const double p_ratio = p_mm / 0.4;
+    const double r0_eff  = r0_ref / (p_ratio * p_ratio);
+    const double u       = std::max(1e-6, r_sq_eff / r0_eff);
+    const double u_b     = std::pow(u, beta);
+    const double env     = std::sqrt(2.0 * u_b / (1.0 + u_b * u_b));
+    return a_peak * std::sqrt((L_cm / 10.0) * p_ratio) * env;
   }
   inline int    Resistive_SubStrip_Bins = 8;     // Sub-strip bins for exact Riegler resistive induction (1..32, default 8)
   inline int    Get_Effective_SubStrip_Bins() {
