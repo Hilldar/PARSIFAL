@@ -1,6 +1,11 @@
 # PARSIFAL ChangeLog
 # Ordered from most recent to oldest (YYYY-MM-DD)
 
+[2026-12-21] - RF / AI (12-Point 3D Elmer g=0.20 mm C_m1/C_m2 Refinement & TB2022 d1 Metrology Audit)
+- `src/Common/Common.h`: refined `C_m1_act` and `C_m2_act` in `Compute_Strip_Capacitances()` against 12 exact 3D perforated Top-Cu Elmer geometries spanning both `g = 0.25 mm` and real TB2022/IDEA `g = 0.20 mm` (`p = 0.4..1.6 mm`, `d1 = 50/100 um`, `ExternalSim/20261221_elmer3d_g200_d50_vs_d100/`), replacing the dimensional screening constant `d0` with dimensionless `d_tot / (0.28374 * g + d_tot)` and decoupling FR4-underpass `C_m2` from `g`. Max relative error across all 12 points reduced from `13.21% -> 5.31%` (`RMS 2.46%`) on `C_m1` and `17.50% -> 5.30%` (`RMS 3.09%`) on `C_m2` (`<3.5% / <4.1%` on all 6 `g = 0.20 mm` points).
+- Validated TB2022 `d1 = 100 um` vs `50 um` (`48` runs, `N = 200`, APV25 series noise): `d1 = 100 um` (`run_list.txt`) wins on all four observables (`Q_rel = 4.41%`, `S_RMSE = 0.291`, `E_RMSE = 0.060`, `R_RMSE = 52.5 um` vs `d1 = 50 um` unified gain `6.90% / 0.375 / 0.071 / 99.8 um`).
+- `tests/baseline.json`: updated deterministic regression baseline (`4/4 PASS`, `<0.01 fC` shift on nominal `0.4 mm` APV/TIGER).
+
 [2026-12-21] - RF / AI (APV25 Differentiated CSA Series-Noise Generator & Removal of 0.588 Workaround)
 - `src/Common/Common.h`, `src/Readout/Readout.C`, `src/main/main_sim.C`: added physical differentiated CSA series voltage noise for APV25 (`APV_Series_Noise = true` by default, CLI `--apv-series-noise <0|1>`), injecting `i_eq[t] = v[t] - v[t-1]` (zero DC gain, transfer `s/(1+s*tau)^2`) with exact analytical/toy-MC calibration (`slope = 0.1922`, cached as `APV order=11` in `src/Electronics/noise_calib.txt`, leaving legacy monopolar `order=1` intact). Eliminates the `6.0%` monopolar 27-bin fake-hit bias (`0.0000%` fake hits at `Noise_fC == APV_ped`, in-situ ENC within `+0.2%`).
 - `run_list.txt`: removed the obsolete `Noise_fC = 0.588 * APV_ped` workaround across all 154 APV25 production runs (`30–43`, `300–338`, `400–435`, `500–579`), setting `Noise_fC = APV_ped` (`1:1` physical pedestal RMS; `run_list_tool.py validate --quiet` PASS, 0 errors).

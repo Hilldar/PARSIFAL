@@ -139,14 +139,20 @@ namespace PARSIFAL2{
     constexpr double c_bot_area = 2.34;
     const double C_gnd_bot = c_bot_area * ((w_mm + 0.04) * 0.1) * L_cm;
 
-    // 3. Active inter-strip mutual capacitance (calibrated to 3D perforated Top-Cu Elmer multi-pitch
-    //    sweep p = 0.4..1.6 mm, d1 = 50/100 um, max err 3.9% on C_m1, 4.8% on C_m2 at d1=100 um)
+    // 3. Active inter-strip mutual capacitance (calibrated to 12-point 3D perforated Top-Cu Elmer
+    //    multi-pitch/multi-gap sweep: p = 0.4..1.6 mm, g = 0.25/0.20 mm, d1 = 50/100 um;
+    //    dimensionless Top-Cu screening d_tot/(c_g*g + d_tot) and gap-decoupled FR4 underpass C_m2;
+    //    RMS = 2.46% / max 5.31% on C_m1, RMS = 3.09% / max 5.30% on C_m2)
     const double eps_mid     = 0.5 * (eps1 + eps2);
-    const double c_m1_per_cm = 0.03976 * eps_mid *
-                               std::log(1.0 + 5.54156 * w_mm / g_mm) *
-                               (d_tot_eff / (0.08273 + d_tot_eff));
+    const double c_m1_per_cm = 0.03870 * eps_mid *
+                               std::log(1.0 + 5.14584 * w_mm / g_mm) *
+                               (d_tot_eff / (0.28374 * g_mm + d_tot_eff));
     const double C_m1_act    = c_m1_per_cm * L_cm;
-    const double C_m2_act    = 0.21566 * C_m1_act * std::exp(-0.52261 * w_mm);
+    const double c_m2_per_cm = 0.02159 * eps_mid *
+                               (w_mm / (w_mm + 0.23447)) *
+                               std::exp(-0.46036 * w_mm) *
+                               (d_tot_eff / (0.01775 + d_tot_eff));
+    const double C_m2_act    = c_m2_per_cm * L_cm;
 
     // 4. Ungrounded buried FR4 fan-out (0.341 pF/cm mutual, 0.098 pF/cm gnd, R0(b)) + Panasonic AXK6SA3677YG connector
     const double C_gnd_fan = 0.098 * L_fan + 1.5;
