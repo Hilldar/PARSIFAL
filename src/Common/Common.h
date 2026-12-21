@@ -40,6 +40,7 @@ namespace PARSIFAL2{
   inline double MicroWell_Pitch_mm      = 0.140; // Hexagonal micro-well grid pitch [mm] on u-RWELL (default 0.140; --microwell-pitch 0 disables)
   inline double TIGER_Thr_Sigma_fC      = 1.8;   // Per-channel TIGER threshold dispersion [fC] (default 1.8; --tiger-thr-sigma 0 disables)
   inline bool   Gaussian_Noise_APV_TIGER = true;  // Calibrated i.i.d. Gaussian white noise + calibration cache for APV/TIGER (default ON; disable with --gaussian-noise 0; always ON for TORA)
+  inline bool   APV_Series_Noise        = true;  // Differentiated CSA series voltage noise for APV25 (s/(1+s*tau)^2, zero DC gain; disable via --apv-series-noise 0)
   inline bool   Recalib_Noise           = false; // Force noise recalibration ignoring src/Electronics/noise_calib.txt cache
   inline bool   APV_Clock_Jitter        = false; // Common-mode per-event 40 MHz (25 ns) APV25 clock phase jitter (default OFF = trigger-TDC phase compensated; enable with --apv-clock-jitter 1)
   inline double Resistive_sq_MOhm       = 45.0;  // DLC surface resistivity [MOhm/sq]

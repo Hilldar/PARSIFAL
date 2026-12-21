@@ -956,10 +956,18 @@ namespace PARSIFAL2{
     std::vector<double> h_unit(total_ns, 0.0);
     std::vector<double> h_aux;
     if(elec == 0){
-      order      = 1;
+      order      = APV_Series_Noise ? 11 : 1;
       tau_val    = tau_APV;
       elec_noise = e_noise_amplitude_APV;
-      for(int dt = 0; dt < total_ns; dt++) h_unit[dt] = APV_shaper(dt);
+      if(APV_Series_Noise){
+        // Differentiated CSA series voltage noise kernel: h_ser[dt] = h[dt] - h[dt-1] (zero DC gain)
+        h_unit[0] = 0.0;
+        for(int dt = 1; dt < total_ns; dt++){
+          h_unit[dt] = APV_shaper(dt) - APV_shaper(dt - 1);
+        }
+      } else {
+        for(int dt = 0; dt < total_ns; dt++) h_unit[dt] = APV_shaper(dt);
+      }
     } else if(elec == 1){
       order      = 0;
       tau_val    = 0.0;
@@ -1029,16 +1037,26 @@ namespace PARSIFAL2{
     if(slope_analytical <= 0.0) slope_analytical = 1.0;
     double slope_aux_analytical = h_aux.empty() ? 0.0 : compute_analytical_slope(h_aux, klen_aux);
 
-    // Helper: deterministic toy-MC through Gaussian white noise -> optional FFT -> exact O(N) IIR shaper
-    // shaper_mode: 0=APV CR-RC1, 1=TIGER E-branch (unit), 2=TIGER T-branch (unit), 3=TORA CR-RC1 (unit), 4=TORA CR-RC3 (unit)
+    // Helper: deterministic toy-MC through Gaussian noise -> optional FFT -> exact O(N) IIR shaper
+    // shaper_mode: 0=APV CR-RC1 (parallel), 10=APV CR-RC1 (differentiated series),
+    //              1=TIGER E-branch (unit), 2=TIGER T-branch (unit), 3=TORA CR-RC1 (unit), 4=TORA CR-RC3 (unit), 5=TORA CC
     auto run_toy_mc_std = [&](int shaper_mode, double sigma_in, UInt_t seed_base, int n_traces) -> double {
       std::vector<std::vector<double>> traces(n_traces, std::vector<double>(total_ns, 0.0));
       #pragma omp parallel for
       for(int itoy = 0; itoy < n_traces; itoy++){
         TRandom3 r_toy(seed_base + static_cast<UInt_t>(itoy));
         double* tr = traces[itoy].data();
-        for(int it = 0; it < total_ns; it++){
-          tr[it] = r_toy.Gaus(0.0, sigma_in);
+        if(shaper_mode == 10){
+          double v_prev = r_toy.Gaus(0.0, sigma_in);
+          for(int it = 0; it < total_ns; it++){
+            const double v_cur = r_toy.Gaus(0.0, sigma_in);
+            tr[it] = v_cur - v_prev;
+            v_prev = v_cur;
+          }
+        } else {
+          for(int it = 0; it < total_ns; it++){
+            tr[it] = r_toy.Gaus(0.0, sigma_in);
+          }
         }
       }
 
@@ -1080,7 +1098,7 @@ namespace PARSIFAL2{
         const double* __restrict__ in = traces[itoy].data();
         std::vector<double> out(n_ns, 0.0);
         double* __restrict__ out_ptr = out.data();
-        if(shaper_mode == 0){
+        if(shaper_mode == 0 || shaper_mode == 10){
           ApplyIIR_CRRC1(in, total_ns, n_ns_buffer, tau_APV, 1.0, out_ptr);
         } else if(shaper_mode == 1){
           ApplyIIR_TigerE(in, total_ns, n_ns_buffer, 1.0 / gain_TIGER, out_ptr);
@@ -1148,7 +1166,9 @@ namespace PARSIFAL2{
         mc_white_meas   = mc_white_req * (1.0 + 0.01 * mc_rel_diff_pct);
       } else {
         from_cache = false;
-        const int main_mode = (elec == 0) ? 0 : (elec == 1) ? 1 : (order == 30 ? 5 : (order == 3 ? 4 : 3));
+        const int main_mode = (elec == 0) ? (APV_Series_Noise ? 10 : 0)
+                            : (elec == 1) ? 1
+                            : (order == 30 ? 5 : (order == 3 ? 4 : 3));
         if(!fft_active){
           slope_used = slope_analytical;
           slope_aux  = slope_aux_analytical;
@@ -1450,6 +1470,7 @@ namespace PARSIFAL2{
     if(NO_Noise) return;
     const size_t n_ch = channel.size();
     const int total_ns = n_ns + n_ns_buffer;
+    const bool apv_series = (Get_Electronics() == 0 && APV_Series_Noise);
     // Generate per-channel seeds sequentially to avoid OpenMP data races on the shared RNG
     std::vector<UInt_t> seeds(n_ch);
     for(size_t ich = 0; ich < n_ch; ich++) seeds[ich] = r->Integer(UINT32_MAX);
@@ -1459,9 +1480,19 @@ namespace PARSIFAL2{
       FastRNG r_local(seeds[ich]);
       double* __restrict__ buf = channel[ich]->Get_Histo_cur_buffer()->GetArray();
       if(Use_Gaussian_Noise()){
-        // True i.i.d. Gaussian white noise per 1 ns bin (always ON for TORA; default ON for APV/TIGER, disable via --gaussian-noise 0)
-        for(int itime = 1; itime <= total_ns; itime++){
-          buf[itime] += r_local.Gaus(0.0, noise_amplitude);
+        if(apv_series){
+          // Differentiated CSA series voltage noise for APV25: i_eq[t] = v[t] - v[t-1] (zero DC gain)
+          double v_prev = r_local.Gaus(0.0, noise_amplitude);
+          for(int itime = 1; itime <= total_ns; itime++){
+            const double v_cur = r_local.Gaus(0.0, noise_amplitude);
+            buf[itime] += (v_cur - v_prev);
+            v_prev = v_cur;
+          }
+        } else {
+          // True i.i.d. Gaussian white noise per 1 ns bin (always ON for TORA; default ON for TIGER, or APV with --apv-series-noise 0)
+          for(int itime = 1; itime <= total_ns; itime++){
+            buf[itime] += r_local.Gaus(0.0, noise_amplitude);
+          }
         }
         continue;
       }

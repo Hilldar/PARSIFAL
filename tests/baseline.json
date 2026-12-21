@@ -7,15 +7,15 @@
     "metrics": {
       "angle": 0,
       "QindMPV": 102.6474,
-      "Qread": 86.4767,
-      "RatioQ": 0.609,
-      "Size": 3.6889,
+      "Qread": 87.3832,
+      "RatioQ": 0.6154,
+      "Size": 3.5556,
       "CCres": 24.0,
-      "TPCres": 1041.0,
-      "T0res": 27.7,
+      "TPCres": 863.0,
+      "T0res": 17.6,
       "Eff": 0.9,
-      "Eff_TPC": 0.84,
-      "CCres_RMS": 29.0,
+      "Eff_TPC": 0.82,
+      "CCres_RMS": 30.0,
       "CCres_DG": 28.0
     }
   },

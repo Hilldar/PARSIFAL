@@ -150,8 +150,11 @@ static void Write_InfoSim(const string& info_path,
     info << "[" << GetElectronicsName(elec_code) << " Noise Calibration & Verification]\n"
          << fixed << setprecision(3)
          << "Noise Model                : "
-         << (noise_rep.gaussian_mode ? "Gaussian white noise (i.i.d. per 1 ns bin)\n"
-                                     : "Legacy 50-sinusoid (read-only in-situ monitor)\n")
+         << (noise_rep.gaussian_mode
+                 ? ((elec_code == 0 && APV_Series_Noise)
+                        ? "Gaussian differentiated CSA series noise (APV25, zero DC gain)\n"
+                        : "Gaussian white noise (i.i.d. per 1 ns bin)\n")
+                 : "Legacy 50-sinusoid (read-only in-situ monitor)\n")
          << "White Noise (run_list)     : " << noise_rep.white_noise_fC << " fC\n"
          << "Electronics Noise          : " << noise_rep.elec_noise_fC << " fC\n"
          << "Target Total ENC           : " << noise_rep.target_total_fC << " fC\n";
@@ -531,6 +534,7 @@ static void PrintUsage(const char* prog) {
        << "  --microwell-pitch <mm>   Enable hexagonal micro-well grid snapping [mm] (0 = OFF; physical 0.140)\n"
        << "  --tiger-thr-sigma <fC>   Enable per-channel TIGER threshold dispersion [fC] (0 = OFF; default 1.8)\n"
        << "  --gaussian-noise <0|1>   Enable calibrated Gaussian white noise on APV/TIGER (default 1; always ON for TORA)\n"
+       << "  --apv-series-noise <0|1> Enable differentiated CSA series voltage noise on APV25 (default 1 = ON; 0 = legacy monopolar)\n"
        << "  --recalib-noise <0|1>    Force noise recalibration ignoring src/Electronics/noise_calib.txt cache\n"
        << "  --apv-clock-jitter <0|1> Enable common-mode 25 ns APV25 clock phase jitter (default 0 = OFF)\n"
        << "  --resistive-sq <MOhm/sq> Override Resistive_sq_MOhm [MOhm/sq] from run_list.txt (default 82.5)\n"
@@ -622,6 +626,7 @@ int main(int argc, char* argv[]){
       else if(arg == "--microwell-pitch"){ if(!need_val(arg)) return 1; MicroWell_Pitch_mm = stod(argv[++i]); if(MicroWell_Pitch_mm < 0.0){ cerr << "ERROR: --microwell-pitch must be >= 0 mm" << endl; return 1; } }
       else if(arg == "--tiger-thr-sigma"){ if(!need_val(arg)) return 1; TIGER_Thr_Sigma_fC = stod(argv[++i]); if(TIGER_Thr_Sigma_fC < 0.0){ cerr << "ERROR: --tiger-thr-sigma must be >= 0 fC" << endl; return 1; } }
       else if(arg == "--gaussian-noise"){ if(!need_val(arg)) return 1; Gaussian_Noise_APV_TIGER = (stoi(argv[++i]) != 0); }
+      else if(arg == "--apv-series-noise"){ if(!need_val(arg)) return 1; APV_Series_Noise = (stoi(argv[++i]) != 0); }
       else if(arg == "--recalib-noise"){ if(!need_val(arg)) return 1; Recalib_Noise = (stoi(argv[++i]) != 0); }
       else if(arg == "--apv-clock-jitter"){ if(!need_val(arg)) return 1; APV_Clock_Jitter = (stoi(argv[++i]) != 0); }
       else if(arg == "--resistive-sq" || arg == "--riegler-rsq"){ if(!need_val(arg)) return 1; g_override_res_sq = stod(argv[++i]); }
